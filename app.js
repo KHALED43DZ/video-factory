@@ -1,5 +1,5 @@
 /* منطق التطبيق: الواجهات، الإعدادات، مسار الإنشاء، الاستكمال */
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 const $ = s => document.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => {
   const e = document.createElement(tag);
