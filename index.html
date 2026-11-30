@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#E5262B">
+<title>مصنع الفيديو</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Tajawal:wght@400;700;800&family=Almarai:wght@400;700;800&family=Lalezar&family=Readex+Pro:wght@400;600;700&family=El+Messiri:wght@400;600;700&family=Changa:wght@400;600;700;800&family=Baloo+Bhaijaan+2:wght@400;600;700;800&family=Reem+Kufi:wght@400;600;700&family=IBM+Plex+Sans+Arabic:wght@400;600;700&family=Noto+Kufi+Arabic:wght@400;600;700;800&family=Rubik:wght@400;600;700;800&family=Harmattan:wght@400;700&family=Markazi+Text:wght@400;600;700&family=Amiri:wght@400;700&family=Mada:wght@400;600;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header class="top">
+    <div class="brand"><span class="logo">🎬</span><h1>مصنع الفيديو</h1></div>
+    <div class="verbox"><span id="ver">v1.0.0</span><button id="btnSettings" class="icon" aria-label="الإعدادات">⚙️</button></div>
+  </header>
+
+  <!-- الرئيسية -->
+  <main id="home">
+    <button id="newVideo" class="hero">
+      <span class="spark">✨</span>
+      <span class="htxt">إنشاء فيديو جديد</span>
+      <small>يبحث عن الترند ← يكتب ← ينطق ← يرسم ← يسجّل ← ينزّل</small>
+    </button>
+    <button id="demoBtn" class="btn ghost wide">🧪 تجربة بدون مفاتيح (صوت اصطناعي)</button>
+
+    <div id="unfinishedWrap" hidden><h2>مشاريع غير مكتملة</h2><div id="unfinished"></div></div>
+    <div id="videosWrap" hidden><h2>فيديوهاتي</h2><div id="videos"></div></div>
+  </main>
+
+  <!-- التقدم -->
+  <main id="progress" hidden>
+    <h2 id="pTitle">فيديو جديد</h2>
+    <div class="card beaconCard"><div id="beacon" class="beacon"><i></i><i></i><i></i></div><span id="beaconText">جاهز</span></div>
+    <ol id="steps"></ol>
+    <div id="sceneChips" class="chips"></div>
+    <div id="previewWrap" class="card" hidden><canvas id="previewCanvas"></canvas></div>
+    <div id="pausedBox" class="card paused" hidden><p id="pausedMsg"></p><button id="backHome" class="btn">الرجوع للرئيسية</button></div>
+    <div id="doneBox" class="card done" hidden><video id="doneVideo" controls playsinline></video><div class="row"><a id="doneDl" class="btn">⬇ تنزيل</a><button id="doneBack" class="btn ghost">الرئيسية</button></div></div>
+    <button id="stopBtn" class="btn danger wide">⏹ إيقاف وحفظ ما أُنجز</button>
+    <div id="log" class="log"></div>
+  </main>
+
+  <!-- الإعدادات -->
+  <main id="settings" hidden>
+    <div class="bar"><button id="backFromSettings" class="btn small ghost">→ رجوع</button><h2>الإعدادات</h2></div>
+    <div id="settingsBody"></div>
+  </main>
+</div>
+
+<script src="character.js"></script>
+<script src="scenes.js"></script>
+<script src="db.js"></script>
+<script src="gemini.js"></script>
+<script src="recorder.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
