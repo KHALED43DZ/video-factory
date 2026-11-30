@@ -27,19 +27,19 @@ const Gemini = (() => {
   // ينفذ طلباً مع تدوير المفاتيح. pickFn يختار المفتاح من المجموعة
   async function withPool(pool, fn, { signal, log, pick = 'next', label = '' } = {}) {
     if (!pool.size) throw new KeyError('لا توجد مفاتيح مضافة في الإعدادات');
-    let attempts = 0;
+    let attempts = 0, waits = 0;
     while (true) {
       const e = pick === 'first' ? pool.first() : pool.next();
       if (!e) {
         const soon = pool.items.filter(x => !x.bad).map(x => x.dead - Date.now()).sort((a, b) => a - b)[0];
-        if (soon !== undefined && soon < 90000) { log?.(`⏱️ حد الدقيقة: أنتظر ${Math.ceil(soon / 1000)} ثانية`); await new Promise(r => setTimeout(r, soon + 500)); continue; }
+        if (soon !== undefined && soon < 90000 && ++waits <= 2) { log?.(`⏱️ حد الدقيقة: أنتظر ${Math.ceil(soon / 1000)} ثانية`); await new Promise(r => setTimeout(r, soon + 500)); continue; }
         throw new QuotaError('استُنفدت الحصة لكل المفاتيح');
       }
       try { return await fn(e); }
       catch (err) {
         if (signal?.aborted) throw err;
         const st = err.status;
-        if (st === 429 || /quota|rate/i.test(err.detail || '')) { log?.(`⏳ ${label} المفتاح …${e.key.slice(-4)} بلغ الحد، أنتقل لمفتاح آخر`); pool.cool(e, /PerDay|per day|daily/i.test(err.detail || '') ? 8 * 3600e3 : 65e3); }
+        if (st === 429 || /quota|rate/i.test(err.detail || '')) { const d = err.detail || ''; const zero = /limit:\s*0/i.test(d); log?.(`⏳ ${label} المفتاح …${e.key.slice(-4)}: ${zero ? 'هذا النموذج/الأداة غير متاحة في الحصة المجانية' : 'بلغ الحد'} — ${d.slice(0, 90)}`); pool.cool(e, zero || /PerDay|per day|daily/i.test(d) ? 8 * 3600e3 : 65e3); }
         else if (st === 400 && /API key|API_KEY/i.test(err.detail || '') || st === 403 || st === 401) { log?.(`⚠️ المفتاح …${e.key.slice(-4)} غير صالح أو غير مصرّح`); pool.ban(e); }
         else if (st >= 500 || !st) { if (++attempts > 3) throw err; log?.(`🔁 خطأ مؤقت، إعادة المحاولة (${attempts})`); await new Promise(r => setTimeout(r, 1500 * attempts)); }
         else throw err;

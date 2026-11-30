@@ -196,8 +196,15 @@ async function start(project) {
     if (!project.scenes && S.useTrends && !project.trendText && !demo) {
       ui.step('trend', 'active'); ui.beacon(true, `يتصل بـ ${S.analysisModel} مع بحث Google…`); log('🔎 أبحث عن المواضيع الأكثر رواجاً…');
       const past = (await DB.all('videos')).map(v => v.topic);
-      project.trendText = await Gemini.trends(P.analysis, S, { signal: ctrl.signal, log, avoid: past });
-      await save(project); ui.step('trend', 'done'); log('✅ وجدت المواضيع الرائجة');
+      try {
+        project.trendText = await Gemini.trends(P.analysis, S, { signal: ctrl.signal, log, avoid: past });
+        ui.step('trend', 'done'); log('✅ وجدت المواضيع الرائجة');
+      } catch (e) {
+        if (ctrl.signal.aborted || !(e instanceof Gemini.QuotaError)) throw e;
+        project.trendText = ' '; ui.step('trend', 'skip', 'تخطّيته'); log('↷ البحث غير متاح بحصتك الآن (جرّب نموذج gemini-2.5-flash)، أكمل بدونه');
+        P.analysis.items.forEach(x => { x.dead = 0; });
+      }
+      await save(project);
     } else ui.step('trend', 'skip', project.trendText ? 'محفوظ' : '');
 
     // 2) السيناريو
