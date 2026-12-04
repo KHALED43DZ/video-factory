@@ -1,5 +1,5 @@
 /* منطق التطبيق 2.0: حكايات مصوّرة بلوحات لقطات متعددة */
-const VERSION = '3.0.0';
+const VERSION = '3.1.0';
 const $ = s => document.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => {
   const e = document.createElement(tag);

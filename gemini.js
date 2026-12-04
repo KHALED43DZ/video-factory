@@ -114,12 +114,15 @@ const Gemini = (() => {
 
   /* ===== نمط المسرح المرسوم: سيناريو بصيغة مشاهد قابلة للتركيب ===== */
   const V = {
-    bg: ['palace', 'desert', 'market', 'city', 'room', 'garden', 'forest', 'sea'],
-    prop: ['throne', 'table', 'platter', 'book', 'scroll', 'goldbag', 'chest', 'sword', 'lamp', 'palm', 'bed', 'cushion'],
-    pose: ['idle', 'talk', 'point', 'armsUp', 'chest', 'hold', 'walk', 'sit'],
-    expr: ['neutral', 'happy', 'sad', 'angry', 'surprised', 'scared', 'thinking'],
-    time: ['day', 'dusk', 'night'], shot: ['wide', 'medium', 'close'],
-    head: ['none', 'turban', 'crown', 'ghutra', 'taqiyah', 'hijab', 'cap'], skin: ['light', 'tan', 'brown', 'dark'],
+    get bg() { return Theater.BG; }, get prop() { return Theater.PROPS; }, get pose() { return Theater.POSE_NAMES; }, get expr() { return Theater.EXPR_NAMES; },
+    get time() { return Theater.TIMES; }, shot: ['wide', 'medium', 'close'], get head() { return Theater.HEADS; }, skin: ['light', 'tan', 'brown', 'dark'],
+    get species() { return Theater.SPECIES; }, get item() { return Theater.ITEMS; }, get weather() { return Theater.WEATHER; },
+  };
+  const GLOSS = {
+    bg: 'palace قصر، desert صحراء، market سوق، city مدينة ليلية/عمران، room غرفة، garden حديقة، forest غابة، sea بحر وشاطئ، mosque مسجد، oasis واحة، cave كهف، mountain جبال، village قرية، farm مزرعة، fortress قلعة، camp مخيم، library مكتبة، street شارع',
+    prop: 'throne عرش، table طاولة، platter طبق طعام، book كتاب، scroll لفافة، goldbag كيس ذهب، chest صندوق كنز، sword سيف، lamp مصباح، palm نخلة، bed سرير، cushion وسادة، tree شجرة، well بئر، campfire نار مخيم، tent خيمة، camel جمل، horse حصان، basket سلة، jar جرة، teapot إبريق شاي، coins عملات، key مفتاح، candle شمعة، torch مشعل، staff عصا، rock صخرة، door باب، bench مقعد طويل، balance ميزان، hourglass ساعة رملية، chair كرسي، bookshelf رف كتب، crown تاج، mirror مرآة، flag راية',
+    pose: 'sit جالس، point يشير أفقياً، pointUp يشير للأعلى، armsUp يرفع يديه، chest يده على صدره، hold يحمل، walk يمشي، run يركض، talk يتحدث، wave يلوّح للتحية، think يفكّر، cry يبكي ويمسح عينيه، give يمدّ شيئاً للغير، hips يداه على خصره (تحدٍّ/ثقة)، fist قبضة مرفوعة (حماس/غضب)، bow ينحني احتراماً، shrug يهزّ كتفيه (لا أدري)، clap يصفّق',
+    expr: 'laugh يضحك بصوت، cry يبكي، evil ماكر شرير، worried قلق، smug مغرور/واثق، shy خجول، love معجب/حب، sleepy نعسان',
   };
   async function scriptTheater(pool, S, trendText, { signal, log }) {
     const K = 4;
@@ -128,23 +131,25 @@ const Gemini = (() => {
     const sys = `أنت كاتب حكايات مصوّرة قصيرة عمودية وأنت مخرج مشاهد. اللغة: ${langName}.
 اكتب قصة مشوّقة (بداية وعقدة ونهاية وعبرة). عدد اللقطات بالضبط ${total}، ومدة كل لقطة نحو 3.5 ثانية.
 المشاهد تُرسم بمحرّك رسوم جاهز، فاستخدم فقط القيم المسموحة التالية بالحرف:
-- bg: ${V.bg.join(' | ')}
-- time: ${V.time.join(' | ')}
+- bg: ${V.bg.join(' | ')}   (${GLOSS.bg})
+- time: ${V.time.join(' | ')}  (dawn فجر/شروق)
+- weather (اختياري): ${V.weather.join(' | ')}
 - shot (حجم اللقطة): ${V.shot.join(' | ')}
-- pose: ${V.pose.join(' | ')}  (sit تعني جالساً، point يشير بيده، armsUp يرفع يديه، chest يده على صدره، hold يحمل شيئاً، walk يمشي، talk يتحدث)
-- expr: ${V.expr.join(' | ')}
-- props.type: ${V.prop.join(' | ')}
+- pose: ${V.pose.join(' | ')}  (${GLOSS.pose})
+- expr: ${V.expr.join(' | ')}  (${GLOSS.expr})
+- props.type: ${V.prop.join(' | ')}  (${GLOSS.prop})
+- item (اختياري، شيء في يد الشخصية): ${V.item.join(' | ')}
 - camera: zoomIn | zoomOut | panLeft | panRight | panUp | shake
 - transition: cut | fade | push
 أعد JSON فقط:
 {"topic":"عنوان القصة",
- "characters":[{"id":"king","name":"الملك","gender":"male|female","age":"young|adult|old","build":"thin|normal|fat","skin":"${V.skin.join('|')}","outfit":"#hex لون الثوب","accent":"#hex لون الحزام/الزينة","headwear":"${V.head.join('|')}","beard":"none|short|long","hairColor":"#hex","glasses":false}],
+ "characters":[{"id":"king","name":"الملك","gender":"male|female","age":"child|young|adult|old","species":"اختياري: اتركه فارغاً للإنسان، أو حيوان ناطق من: ${V.species.join('|')}","fur":"#hex اختياري للون فرو الحيوان","build":"thin|normal|fat","skin":"${V.skin.join('|')}","outfit":"#hex لون الثوب","accent":"#hex لون الحزام/الزينة","headwear":"${V.head.join('|')}","beard":"none|short|long","hairColor":"#hex","glasses":false}],
  "shots":[{"narration":"الجملة المنطوقة بالضبط بدون تشكيل (8 إلى 13 كلمة)","speech":"نفس الجملة مع التشكيل الكامل",
    "bg":"..","time":"..","shot":"..","camera":"..","transition":"..",
    "speaker":"id الشخصية التي تتكلم إن كانت الجملة اقتباساً من كلامها وإلا فارغ",
-   "actors":[{"id":"king","x":0.5,"pose":"..","expr":"..","facing":"left|right"}],
-   "props":[{"type":"throne","x":0.5}]}]}
-قواعد: x بين 0 (يسار) و1 (يمين)، وإن ظهرت شخصيتان فضعهما على x≈0.3 و0.7 وواجِه بينهما بـ facing. اللقطة الأولى خطّاف قوي والأخيرة العبرة ثم دعوة للمتابعة. نوّع bg وحجم اللقطة (wide للمكان، medium للحوار، close للانفعال) والتعابير والكاميرا. throne للملك الجالس مع pose=sit. الشخصيات 2 إلى 4 وثابتة الشكل. يجوز أن تخلو اللقطة من الشخصيات إن كانت مشهد مكان أو شيء (props فقط). المحتوى مناسب لكل الأعمار وخالٍ من تصوير الأنبياء والصحابة.`;
+   "weather":"none","actors":[{"id":"king","x":0.5,"pose":"..","expr":"..","facing":"left|right","item":""}],
+   "props":[{"type":"throne","x":0.5,"facing":"left|right"}]}]}
+قواعد: x بين 0 (يسار) و1 (يمين)، وإن ظهرت شخصيتان فضعهما على x≈0.3 و0.7 وواجِه بينهما بـ facing. اللقطة الأولى خطّاف قوي والأخيرة العبرة ثم دعوة للمتابعة. نوّع bg وحجم اللقطة (wide للمكان، medium للحوار، close للانفعال) والتعابير والكاميرا. throne للملك الجالس مع pose=sit. اختر خلفية تناسب المكان فعلاً وغيّر pose/expr بين اللقطات (لا تكرر idle/neutral)، واستخدم weather وtime لبناء الجو (مطر للحزن، فجر للأمل). للحكايات على لسان الحيوانات استخدم species. الشخصيات 2 إلى 4 وثابتة الشكل. يجوز أن تخلو اللقطة من الشخصيات إن كانت مشهد مكان أو شيء (props فقط). المحتوى مناسب لكل الأعمار وخالٍ من تصوير الأنبياء والصحابة.`;
     const user = `المواضيع والأفكار الرائجة (اختر الأنسب كقصة مؤثرة):\n${trendText || S.niche}\n\nاكتب الحكاية الآن.`;
     const j = await withPool(pool, e => call(`models/${S.analysisModel}:generateContent`, e.key, {
       systemInstruction: { parts: [{ text: sys }] }, contents: [{ parts: [{ text: user }] }],
@@ -158,21 +163,21 @@ const Gemini = (() => {
     K = K || 4;
     const one = (v, list, d) => list.includes(v) ? v : d, hex = (v, d) => /^#[0-9a-f]{6}$/i.test(v || '') ? v : d, cams = ['zoomIn', 'zoomOut', 'panLeft', 'panRight', 'panUp', 'shake'];
     const characters = (obj.characters || []).filter(c => c && c.id).slice(0, 6).map(c => ({
-      id: String(c.id), name: c.name || c.id, gender: c.gender === 'female' ? 'female' : 'male', age: one(c.age, ['young', 'adult', 'old'], 'adult'), build: one(c.build, ['thin', 'normal', 'fat'], 'normal'),
+      id: String(c.id), name: c.name || c.id, gender: c.gender === 'female' ? 'female' : 'male', age: one(c.age, ['child', 'young', 'adult', 'old'], 'adult'), ...(V.species.includes(c.species) ? { species: c.species, ...(/^#[0-9a-f]{6}$/i.test(c.fur || '') ? { fur: c.fur } : {}) } : {}), build: one(c.build, ['thin', 'normal', 'fat'], 'normal'),
       skin: one(c.skin, V.skin, 'tan'), outfit: hex(c.outfit, '#3f7f9a'), accent: hex(c.accent, '#f2c14e'), headwear: one(c.headwear, V.head, 'none'),
       beard: one(c.beard, ['none', 'short', 'long'], 'none'), hairColor: hex(c.hairColor, '#2a1a12'), glasses: !!c.glasses,
     }));
     const ids = new Set(characters.map(c => c.id));
     let shots = (obj.shots || []).filter(s => s && s.narration).map((s, i) => {
       const actors = (s.actors || []).filter(a => a && ids.has(a.id)).slice(0, 3).map((a, j, arr) => ({
-        id: a.id, x: Math.min(1, Math.max(0, typeof a.x === 'number' ? a.x : (arr.length > 1 ? 0.3 + j * 0.4 : 0.5))), pose: one(a.pose, V.pose, 'idle'), expr: one(a.expr, V.expr, 'neutral'),
+        id: a.id, x: Math.min(1, Math.max(0, typeof a.x === 'number' ? a.x : (arr.length > 1 ? 0.3 + j * 0.4 : 0.5))), pose: one(a.pose, V.pose, 'idle'), expr: one(a.expr, V.expr, 'neutral'), ...(V.item.includes(a.item) ? { item: a.item } : {}),
         facing: a.facing === 'left' || a.facing === 'right' ? a.facing : (a.x > 0.5 ? 'left' : 'right'),
       }));
-      const props = (s.props || []).filter(p => p && V.prop.includes(p.type)).slice(0, 4).map(p => ({ type: p.type, x: Math.min(1, Math.max(0, typeof p.x === 'number' ? p.x : 0.5)), ...(typeof p.y === 'number' ? { y: p.y } : {}) }));
+      const props = (s.props || []).filter(p => p && V.prop.includes(p.type)).slice(0, 4).map(p => ({ type: p.type, ...(p.facing === 'left' ? { facing: 'left' } : {}), x: Math.min(1, Math.max(0, typeof p.x === 'number' ? p.x : 0.5)), ...(typeof p.y === 'number' ? { y: p.y } : {}) }));
       return {
         narration: String(s.narration).trim(), speech: String(s.speech || s.narration).trim(), bg: one(s.bg, V.bg, 'palace'), time: one(s.time, V.time, 'day'),
         shot: one(s.shot, V.shot, 'medium'), camera: one(s.camera, cams, cams[i % 3]), transition: one(s.transition, ['cut', 'fade', 'push'], 'fade'),
-        speaker: ids.has(s.speaker) && actors.some(a => a.id === s.speaker) ? s.speaker : '', actors, props,
+        weather: one(s.weather, V.weather, 'none'), speaker: ids.has(s.speaker) && actors.some(a => a.id === s.speaker) ? s.speaker : '', actors, props,
       };
     });
     if (!characters.length) throw new Error('الاستجابة لا تحتوي شخصيات');
