@@ -112,6 +112,76 @@ const Gemini = (() => {
     return { topic: obj.topic || 'حكاية', style: obj.style || 'hand-drawn cartoon illustration, bold black outlines, warm palette, cinematic lighting', characters, shots };
   }
 
+  /* ===== نمط المسرح المرسوم: سيناريو بصيغة مشاهد قابلة للتركيب ===== */
+  const V = {
+    bg: ['palace', 'desert', 'market', 'city', 'room', 'garden', 'forest', 'sea'],
+    prop: ['throne', 'table', 'platter', 'book', 'scroll', 'goldbag', 'chest', 'sword', 'lamp', 'palm', 'bed', 'cushion'],
+    pose: ['idle', 'talk', 'point', 'armsUp', 'chest', 'hold', 'walk', 'sit'],
+    expr: ['neutral', 'happy', 'sad', 'angry', 'surprised', 'scared', 'thinking'],
+    time: ['day', 'dusk', 'night'], shot: ['wide', 'medium', 'close'],
+    head: ['none', 'turban', 'crown', 'ghutra', 'taqiyah', 'hijab', 'cap'], skin: ['light', 'tan', 'brown', 'dark'],
+  };
+  async function scriptTheater(pool, S, trendText, { signal, log }) {
+    const K = 4;
+    const langName = { ar: 'العربية الفصحى المبسّطة', en: 'English', fr: 'Français', es: 'Español', de: 'Deutsch', tr: 'Türkçe' }[S.lang] || S.lang;
+    const total = Math.max(K, Math.round(S.targetSeconds / 3.5 / K) * K);
+    const sys = `أنت كاتب حكايات مصوّرة قصيرة عمودية وأنت مخرج مشاهد. اللغة: ${langName}.
+اكتب قصة مشوّقة (بداية وعقدة ونهاية وعبرة). عدد اللقطات بالضبط ${total}، ومدة كل لقطة نحو 3.5 ثانية.
+المشاهد تُرسم بمحرّك رسوم جاهز، فاستخدم فقط القيم المسموحة التالية بالحرف:
+- bg: ${V.bg.join(' | ')}
+- time: ${V.time.join(' | ')}
+- shot (حجم اللقطة): ${V.shot.join(' | ')}
+- pose: ${V.pose.join(' | ')}  (sit تعني جالساً، point يشير بيده، armsUp يرفع يديه، chest يده على صدره، hold يحمل شيئاً، walk يمشي، talk يتحدث)
+- expr: ${V.expr.join(' | ')}
+- props.type: ${V.prop.join(' | ')}
+- camera: zoomIn | zoomOut | panLeft | panRight | panUp | shake
+- transition: cut | fade | push
+أعد JSON فقط:
+{"topic":"عنوان القصة",
+ "characters":[{"id":"king","name":"الملك","gender":"male|female","age":"young|adult|old","build":"thin|normal|fat","skin":"${V.skin.join('|')}","outfit":"#hex لون الثوب","accent":"#hex لون الحزام/الزينة","headwear":"${V.head.join('|')}","beard":"none|short|long","hairColor":"#hex","glasses":false}],
+ "shots":[{"narration":"الجملة المنطوقة بالضبط بدون تشكيل (8 إلى 13 كلمة)","speech":"نفس الجملة مع التشكيل الكامل",
+   "bg":"..","time":"..","shot":"..","camera":"..","transition":"..",
+   "speaker":"id الشخصية التي تتكلم إن كانت الجملة اقتباساً من كلامها وإلا فارغ",
+   "actors":[{"id":"king","x":0.5,"pose":"..","expr":"..","facing":"left|right"}],
+   "props":[{"type":"throne","x":0.5}]}]}
+قواعد: x بين 0 (يسار) و1 (يمين)، وإن ظهرت شخصيتان فضعهما على x≈0.3 و0.7 وواجِه بينهما بـ facing. اللقطة الأولى خطّاف قوي والأخيرة العبرة ثم دعوة للمتابعة. نوّع bg وحجم اللقطة (wide للمكان، medium للحوار، close للانفعال) والتعابير والكاميرا. throne للملك الجالس مع pose=sit. الشخصيات 2 إلى 4 وثابتة الشكل. يجوز أن تخلو اللقطة من الشخصيات إن كانت مشهد مكان أو شيء (props فقط). المحتوى مناسب لكل الأعمار وخالٍ من تصوير الأنبياء والصحابة.`;
+    const user = `المواضيع والأفكار الرائجة (اختر الأنسب كقصة مؤثرة):\n${trendText || S.niche}\n\nاكتب الحكاية الآن.`;
+    const j = await withPool(pool, e => call(`models/${S.analysisModel}:generateContent`, e.key, {
+      systemInstruction: { parts: [{ text: sys }] }, contents: [{ parts: [{ text: user }] }],
+      generationConfig: { responseMimeType: 'application/json', temperature: 0.9 },
+    }, signal), { signal, log, label: 'السيناريو' });
+    let raw = text(j).trim().replace(/^```json|```$/g, '').trim();
+    let obj; try { obj = JSON.parse(raw); } catch { const m = raw.match(/\{[\s\S]*\}/); obj = JSON.parse(m[0]); }
+    return normalizeTheater(obj, K);
+  }
+  function normalizeTheater(obj, K) {
+    K = K || 4;
+    const one = (v, list, d) => list.includes(v) ? v : d, hex = (v, d) => /^#[0-9a-f]{6}$/i.test(v || '') ? v : d, cams = ['zoomIn', 'zoomOut', 'panLeft', 'panRight', 'panUp', 'shake'];
+    const characters = (obj.characters || []).filter(c => c && c.id).slice(0, 6).map(c => ({
+      id: String(c.id), name: c.name || c.id, gender: c.gender === 'female' ? 'female' : 'male', age: one(c.age, ['young', 'adult', 'old'], 'adult'), build: one(c.build, ['thin', 'normal', 'fat'], 'normal'),
+      skin: one(c.skin, V.skin, 'tan'), outfit: hex(c.outfit, '#3f7f9a'), accent: hex(c.accent, '#f2c14e'), headwear: one(c.headwear, V.head, 'none'),
+      beard: one(c.beard, ['none', 'short', 'long'], 'none'), hairColor: hex(c.hairColor, '#2a1a12'), glasses: !!c.glasses,
+    }));
+    const ids = new Set(characters.map(c => c.id));
+    let shots = (obj.shots || []).filter(s => s && s.narration).map((s, i) => {
+      const actors = (s.actors || []).filter(a => a && ids.has(a.id)).slice(0, 3).map((a, j, arr) => ({
+        id: a.id, x: Math.min(1, Math.max(0, typeof a.x === 'number' ? a.x : (arr.length > 1 ? 0.3 + j * 0.4 : 0.5))), pose: one(a.pose, V.pose, 'idle'), expr: one(a.expr, V.expr, 'neutral'),
+        facing: a.facing === 'left' || a.facing === 'right' ? a.facing : (a.x > 0.5 ? 'left' : 'right'),
+      }));
+      const props = (s.props || []).filter(p => p && V.prop.includes(p.type)).slice(0, 4).map(p => ({ type: p.type, x: Math.min(1, Math.max(0, typeof p.x === 'number' ? p.x : 0.5)), ...(typeof p.y === 'number' ? { y: p.y } : {}) }));
+      return {
+        narration: String(s.narration).trim(), speech: String(s.speech || s.narration).trim(), bg: one(s.bg, V.bg, 'palace'), time: one(s.time, V.time, 'day'),
+        shot: one(s.shot, V.shot, 'medium'), camera: one(s.camera, cams, cams[i % 3]), transition: one(s.transition, ['cut', 'fade', 'push'], 'fade'),
+        speaker: ids.has(s.speaker) && actors.some(a => a.id === s.speaker) ? s.speaker : '', actors, props,
+      };
+    });
+    if (!characters.length) throw new Error('الاستجابة لا تحتوي شخصيات');
+    if (!shots.length) throw new Error('الاستجابة لا تحتوي لقطات');
+    const rem = shots.length % K;
+    if (rem) { if (shots.length < K) throw new Error('عدد اللقطات أقل من المطلوب'); shots.splice(Math.floor(shots.length / 2), rem); }
+    return { topic: obj.topic || 'حكاية', style: 'theater', characters, shots };
+  }
+
   // يبني نص طلب لوحة من K لقطات
   function sheetPrompt(project, S, g, K) {
     const L = Sheets.layout(K), pos = Sheets.POS[K];
@@ -185,5 +255,5 @@ ${project.characters.map(c => `- ${c.name}: ${c.look}`).join('\n')}`;
     return pcm.slice(a, b + 1);
   }
 
-  return { Pool, QuotaError, KeyError, listModels, trends, script, tts, normalize, image, sheetPrompt, castPrompt };
+  return { Pool, QuotaError, KeyError, listModels, trends, script, scriptTheater, normalizeTheater, tts, normalize, image, sheetPrompt, castPrompt };
 })();

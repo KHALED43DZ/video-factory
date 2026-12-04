@@ -1,5 +1,5 @@
 /* منطق التطبيق 2.0: حكايات مصوّرة بلوحات لقطات متعددة */
-const VERSION = '2.2.0';
+const VERSION = '3.0.0';
 const $ = s => document.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => {
   const e = document.createElement(tag);
@@ -197,6 +197,8 @@ function buildSettings() {
   bind(styleSel, 'style');
   const lang = el('select', {}, LANGS.map(([c, n]) => option(c, n, c === S.lang))), reg = el('select', {}, REGIONS.map(([c, n]) => option(c, n, c === S.region)));
   const kk = el('select', {}, [[4, '4 لقطات (أوضح — موصى به)'], [6, '6 لقطات (أقل استهلاكاً للحصة)']].map(([v, n]) => option(v, n, +v === +S.shotsPerSheet)));
+  const md = el('select', {}, [['theater', 'المسرح المرسوم — مجاني، مرسوم بالكود (موصى به)'], ['sheets', 'لوحات صور من Gemini — يتطلب نموذج صور مدفوعاً']].map(([v, n]) => option(v, n, v === S.mode)));
+  sec('🎨 نمط الرسم', field('كيف تُرسم اللقطات؟', bind(md, 'mode'), 'المسرح: شخصيات وخلفيات متحركة بثبات كامل، بدون أي حصة صور.'));
   sec('🌍 القصة والترند',
     field('لغة المحتوى', bind(lang, 'lang')), field('بلد الجمهور (للترند)', bind(reg, 'region')),
     field('نوع القصص', nicheSel, 'يبحث Gemini عن الأكثر رواجاً ضمن هذا النوع.'), nicheCustom,
@@ -268,6 +270,7 @@ async function start(project) {
   if (!demo && !keysOf(S.analysisKeys).length && !keysOf(S.voiceKeysText).length) { toast('أضف مفاتيح Gemini في الإعدادات أولاً'); show('settings'); return; }
   project = project || { id: uid(), created: Date.now(), updated: Date.now(), status: 'running', topic: '', shots: null, trendText: '' };
   project.status = 'running'; project.reason = '';
+  project.mode = project.mode || (demo ? 'theater' : (S.mode || 'theater')); const TH = project.mode === 'theater';
   const K = project.K = project.K || (demo ? 4 : (+S.shotsPerSheet === 6 ? 6 : 4)), L = Sheets.layout(K);
   const ctrl = new AbortController(); running = { ctrl, project };
   show('progress'); ui.init(project);
@@ -290,7 +293,7 @@ async function start(project) {
     // 2) القصة
     if (!project.shots) {
       ui.step('script', 'active'); ui.beacon(true, `${S.analysisModel} يكتب القصة…`); log('✍️ أكتب القصة وأصمّم اللقطات…');
-      const r = demo ? Gemini.normalize(DEMO, 4) : await Gemini.script(P.analysis, S, project.trendText, { signal: ctrl.signal, log });
+      const r = demo ? (TH ? Gemini.normalizeTheater(DEMO_T, 4) : Gemini.normalize(DEMO, 4)) : await (TH ? Gemini.scriptTheater : Gemini.script)(P.analysis, S, project.trendText, { signal: ctrl.signal, log });
       Object.assign(project, { topic: r.topic, style: r.style, characters: r.characters, shots: r.shots, sheets: [], audio: [], castB64: null, castDone: false });
       await save(project); $('#pTitle').textContent = project.topic;
       ui.step('script', 'done', `${r.shots.length} لقطة`); log(`✅ القصة جاهزة: ${project.topic} — ${r.shots.length} لقطة، ${r.shots.length / K} لوحات`);
@@ -298,7 +301,7 @@ async function start(project) {
     const nG = project.shots.length / K; project.sheets = project.sheets || []; project.audio = project.audio || [];
 
     // 3) لوحة الشخصيات
-    if (S.castSheet && !demo && project.characters?.length && !project.castB64 && !project.castDone) {
+    if (!TH && S.castSheet && !demo && project.characters?.length && !project.castB64 && !project.castDone) {
       ui.step('cast', 'active'); ui.beacon(true, `${S.imageModel} يرسم الشخصيات…`); log('🧑‍🎨 أصمّم لوحة الشخصيات…');
       try {
         const r = await Gemini.image(P.analysis, S, Gemini.castPrompt(project), { aspect: '16:9', signal: ctrl.signal, log, label: 'الشخصيات' });
@@ -307,7 +310,7 @@ async function start(project) {
         if (ctrl.signal.aborted || e instanceof Gemini.QuotaError) throw e;
         project.castDone = true; ui.step('cast', 'skip', 'تخطّيتها'); log('↷ تعذّر رسم لوحة الشخصيات: ' + e.message);
       }
-    } else ui.step('cast', 'skip', project.castB64 ? 'محفوظة' : '');
+    } else ui.step('cast', 'skip', TH ? 'غير مطلوبة' : (project.castB64 ? 'محفوظة' : ''));
 
     // 4+5) اللوحات والصوت بالتوازي
     const genSheet = async g => {
@@ -327,11 +330,11 @@ async function start(project) {
       };
       await Promise.all(Array.from({ length: Math.max(1, conc) }, worker));
     };
-    const sheetTodo = [...Array(nG).keys()].filter(g => !project.sheets[g]), voiceTodo = [...Array(nG).keys()].filter(g => !project.audio[g]);
+    const sheetTodo = TH ? [] : [...Array(nG).keys()].filter(g => !project.sheets[g]), voiceTodo = [...Array(nG).keys()].filter(g => !project.audio[g]);
     const prog = id => () => { const n = (id === 'sheets' ? project.sheets : project.audio).filter(Boolean).length; ui.step(id, n === nG ? 'done' : 'active', `${n}/${nG}`, n / nG); };
-    if (sheetTodo.length) { ui.step('sheets', 'active', `${nG - sheetTodo.length}/${nG}`, (nG - sheetTodo.length) / nG); log(`🖼️ أرسم ${sheetTodo.length} لوحة…`); } else ui.step('sheets', 'done', null, 1);
+    if (TH) ui.step('sheets', 'skip', 'مرسومة بالكود'); else if (sheetTodo.length) { ui.step('sheets', 'active', `${nG - sheetTodo.length}/${nG}`, (nG - sheetTodo.length) / nG); log(`🖼️ أرسم ${sheetTodo.length} لوحة…`); } else ui.step('sheets', 'done', null, 1);
     if (voiceTodo.length) { ui.step('voice', 'active', `${nG - voiceTodo.length}/${nG}`, (nG - voiceTodo.length) / nG); } else ui.step('voice', 'done', null, 1);
-    ui.beacon(true, demo ? 'وضع تجريبي: لوحات وصوت اصطناعي' : `${S.imageModel} يرسم و${S.ttsModel} ينطق…`); ui.thumbs(project);
+    ui.beacon(true, demo ? 'وضع تجريبي: صوت اصطناعي' : (TH ? `${S.ttsModel} ينطق…` : `${S.imageModel} يرسم و${S.ttsModel} ينطق…`)); ui.thumbs(project);
     await Promise.all([
       runQueue('sheets', sheetTodo, demo ? 3 : S.imgConcurrency, async g => {
         log(`🖼️ اللوحة ${g + 1}…`); project.sheets[g] = await genSheet(g); await save(project); prog('sheets')(); ui.thumbs(project);
@@ -344,7 +347,7 @@ async function start(project) {
       }),
     ]);
     if (ctrl.signal.aborted) throw new Error('aborted');
-    const missS = [...Array(nG).keys()].some(g => !project.sheets[g]), missV = [...Array(nG).keys()].some(g => !project.audio[g]);
+    const missS = !TH && [...Array(nG).keys()].some(g => !project.sheets[g]), missV = [...Array(nG).keys()].some(g => !project.audio[g]);
     if (missS || missV) {
       const why = [];
       if (missS) why.push(P.analysis.lastZero ? `نموذج الصور ${S.imageModel} غير متاح في حصتك المجانية (الحد صفر) — غيّر النموذج أو فعّل الفوترة` : 'نفدت حصة الصور اليوم');
@@ -353,7 +356,7 @@ async function start(project) {
     }
 
     // مراجعة اللوحات (اختيارية)
-    if (S.review && !demo && !project.reviewed) {
+    if (S.review && !demo && !TH && !project.reviewed) {
       ui.beacon(false, 'راجع اللوحات ثم اضغط متابعة');
       await new Promise((res, rej) => {
         const box = $('#reviewBox'), grid = $('#reviewGrid'); box.hidden = false; $('#stopBtn').hidden = false;
@@ -376,8 +379,8 @@ async function start(project) {
     }
 
     // 6) القص والتجميع
-    ui.step('render', 'active', 'أقصّ اللقطات', 0); ui.beacon(true, 'أقصّ اللقطات وأجهّزها…'); log('✂️ أقصّ اللقطات من اللوحات…');
-    for (let g = 0; g < nG; g++) {
+    ui.step('render', 'active', TH ? 'أجهّز المسرح' : 'أقصّ اللقطات', 0); ui.beacon(true, TH ? 'أجهّز المسرح…' : 'أقصّ اللقطات وأجهّزها…'); if (!TH) log('✂️ أقصّ اللقطات من اللوحات…');
+    for (let g = 0; !TH && g < nG; g++) {
       const { panels, auto } = await Sheets.crop(project.sheets[g], L.cols, L.rows, S.enhance);
       if (!auto) log(`⚠️ اللوحة ${g + 1}: لم أجد الفواصل بوضوح، قصصتها بشبكة تقديرية`);
       panels.forEach((c, i) => { project.shots[g * K + i]._panel = c; });
@@ -426,6 +429,25 @@ const DEMO = {
     { narration: 'تأمل وجه الملك وجسده ثم قال له بهدوء كلمة واحدة', image: 'wise', camera: 'zoomIn', transition: 'fade' },
     { narration: 'ارتعب الملك وسأله ماذا ترى فقال الحكيم أخشى على أجلك', image: 'fear', camera: 'panUp', transition: 'cut' },
     { narration: 'ومن يومها غيّر الملك طعامه وتحرك كل يوم وعاد قويا', image: 'happy', camera: 'zoomOut', transition: 'fade' },
+  ],
+};
+
+const DEMO_T = {
+  topic: 'الملك والطبيب الحكيم',
+  characters: [
+    { id: 'king', name: 'الملك', gender: 'male', age: 'adult', build: 'fat', skin: 'tan', outfit: '#a62b32', accent: '#f2c14e', headwear: 'crown', beard: 'short', hairColor: '#2a1a12' },
+    { id: 'doc', name: 'الطبيب', gender: 'male', age: 'old', build: 'thin', skin: 'light', outfit: '#2f7fa8', accent: '#f4f1ea', headwear: 'turban', beard: 'long' },
+    { id: 'guard', name: 'الحارس', gender: 'male', age: 'adult', build: 'normal', skin: 'dark', outfit: '#2f6f4a', accent: '#f2c14e', headwear: 'ghutra', beard: 'short' },
+  ],
+  shots: [
+    { narration: 'يُحكى أن ملكا أحب الطعام حتى ازداد وزنه بشدة', bg: 'palace', time: 'day', shot: 'medium', camera: 'zoomIn', transition: 'cut', actors: [{ id: 'king', x: 0.5, pose: 'sit', expr: 'happy' }], props: [{ type: 'throne', x: 0.5 }] },
+    { narration: 'فجمع الأطباء ووعدهم بالذهب والكنوز إن أعادوا إليه صحته', bg: 'palace', time: 'day', shot: 'wide', camera: 'panLeft', transition: 'fade', speaker: 'king', actors: [{ id: 'king', x: 0.3, pose: 'point', expr: 'happy', facing: 'right' }, { id: 'doc', x: 0.72, pose: 'chest', expr: 'neutral', facing: 'left' }], props: [{ type: 'goldbag', x: 0.5 }] },
+    { narration: 'لكن كل طبيب قال إن السبب هو كثرة الأكل وقلة الحركة', bg: 'palace', time: 'day', shot: 'medium', camera: 'zoomOut', transition: 'fade', speaker: 'doc', actors: [{ id: 'doc', x: 0.5, pose: 'talk', expr: 'thinking', facing: 'right' }], props: [] },
+    { narration: 'فغضب الملك وطردهم جميعا من القصر وهو يصرخ', bg: 'palace', time: 'day', shot: 'close', camera: 'shake', transition: 'push', speaker: 'king', actors: [{ id: 'king', x: 0.5, pose: 'point', expr: 'angry' }], props: [] },
+    { narration: 'وفي يوم وصل إلى المدينة طبيب حكيم مشهور بحسن تدبيره', bg: 'market', time: 'dusk', shot: 'wide', camera: 'panRight', transition: 'fade', actors: [{ id: 'doc', x: 0.4, pose: 'walk', expr: 'happy', facing: 'right' }, { id: 'guard', x: 0.75, pose: 'point', expr: 'surprised', facing: 'left' }], props: [{ type: 'palm', x: 0.1 }] },
+    { narration: 'تأمل وجه الملك وجسده ثم قال له بهدوء كلمة واحدة', bg: 'palace', time: 'day', shot: 'medium', camera: 'zoomIn', transition: 'fade', speaker: 'doc', actors: [{ id: 'doc', x: 0.3, pose: 'talk', expr: 'thinking', facing: 'right' }, { id: 'king', x: 0.74, pose: 'sit', expr: 'neutral', facing: 'left' }], props: [{ type: 'throne', x: 0.74 }] },
+    { narration: 'ارتعب الملك وسأله ماذا ترى فقال الحكيم أخشى على أجلك', bg: 'room', time: 'night', shot: 'medium', camera: 'panUp', transition: 'cut', speaker: 'doc', actors: [{ id: 'king', x: 0.32, pose: 'armsUp', expr: 'scared', facing: 'right' }, { id: 'doc', x: 0.7, pose: 'talk', expr: 'sad', facing: 'left' }], props: [{ type: 'lamp', x: 0.9 }] },
+    { narration: 'ومن يومها غيّر الملك طعامه وتحرك كل يوم وعاد قويا', bg: 'garden', time: 'day', shot: 'wide', camera: 'zoomOut', transition: 'fade', actors: [{ id: 'king', x: 0.45, pose: 'walk', expr: 'happy', facing: 'right' }], props: [] },
   ],
 };
 const DEMO_VIS = [['👑', '#8e2a2a', '#f2c14e'], ['🏰', '#2a4a6e', '#e8c97a'], ['🧑‍⚕️', '#2f6b55', '#d9e5b0'], ['😡', '#7a1f1f', '#e0702f'], ['🌆', '#5a3d7a', '#f0b27a'], ['🧓', '#3a5a2a', '#cfe0a0'], ['😨', '#233a5a', '#9ac4e8'], ['💪', '#a0522d', '#ffe08a']];

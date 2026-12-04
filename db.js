@@ -31,6 +31,7 @@ const DB = (() => {
 const Settings = (() => {
   const KEY = 'vf_settings_v2', OLD = 'vf_settings_v1';
   const defaults = {
+    mode: 'theater',
     analysisKeys: '',               // مفتاح في كل سطر (نص + صور)
     voiceKeysText: '', voice: 'Charon', models: null, modelsAt: 0,
     analysisModel: 'gemini-2.5-flash', ttsModel: 'gemini-2.5-flash-preview-tts', imageModel: 'gemini-3.1-flash-lite-image',

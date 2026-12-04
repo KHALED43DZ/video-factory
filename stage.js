@@ -99,18 +99,22 @@ const Stage = (() => {
     ctx.restore();
   }
 
-  // t: زمن محلي داخل اللقطة. info: {fonts,S,prev,globalT}
+  function base(ctx, W, H, shot, t, info, offX, alpha, amp) {
+    ctx.save(); ctx.globalAlpha = alpha; ctx.translate(offX || 0, 0);
+    if (shot._chars) Theater.draw(ctx, W, H, shot, t, { amp, globalT: info.globalT });
+    else drawPanel(ctx, W, H, shot._panel, cam(shot, t));
+    ctx.restore();
+  }
+
+  // t: زمن محلي داخل اللقطة. info: {fonts,S,prev,globalT,amp}
   function drawShot(ctx, W, H, shot, t, info) {
     ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
     const prev = info.prev, tr = shot.transition || 'fade';
     if (prev && t < TR && tr !== 'cut') {
-      const p = ease(t / TR), pc = cam(prev, prev._dur);
-      if (tr === 'push') {
-        drawPanel(ctx, W, H, prev._panel, pc, -W * p); drawPanel(ctx, W, H, shot._panel, cam(shot, t), W * (1 - p));
-      } else {
-        drawPanel(ctx, W, H, prev._panel, pc); ctx.globalAlpha = p; drawPanel(ctx, W, H, shot._panel, cam(shot, t)); ctx.globalAlpha = 1;
-      }
-    } else drawPanel(ctx, W, H, shot._panel, cam(shot, t));
+      const p = ease(t / TR);
+      if (tr === 'push') { base(ctx, W, H, prev, prev._dur, info, -W * p, 1, 0); base(ctx, W, H, shot, t, info, W * (1 - p), 1, info.amp); }
+      else { base(ctx, W, H, prev, prev._dur, info, 0, 1, 0); base(ctx, W, H, shot, t, info, 0, p, info.amp); }
+    } else base(ctx, W, H, shot, t, info, 0, 1, info.amp);
     overlays(ctx, W, H, info.globalT);
     captions(ctx, W, H, shot, t, info);
   }

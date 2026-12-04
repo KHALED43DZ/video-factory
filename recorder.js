@@ -6,6 +6,7 @@ const Recorder = (() => {
   // يبني الخط الزمني: كل مجموعة (لوحة) لها صوت واحد يُقسَّم على لقطاتها عند أقرب وقفة
   function timeline(project, K) {
     const shots = project.shots, nG = shots.length / K; let t = 0; project._groups = [];
+    const cm = project.mode === 'theater' ? Object.fromEntries((project.characters || []).map(c => [c.id, c])) : null;
     for (let g = 0; g < nG; g++) {
       const a = project.audio[g], pcm = new Float32Array(a.pcm), rate = a.rate, speech = pcm.length / rate, dur = speech + GAP;
       const env = Stage.buildEnvelope(pcm, rate), gs = shots.slice(g * K, g * K + K);
@@ -19,12 +20,14 @@ const Recorder = (() => {
         bounds.push(Math.max(bounds[k - 1] + 1.0, Math.min(best / 60, dur - 1.0 * (K - k))));
       }
       bounds.push(dur);
+      const grp = { _start: t, _dur: dur, _pcmF: pcm, _rate: rate, _env: env };
       gs.forEach((s, k) => {
+        s._grp = grp; if (cm) s._chars = cm;
         s._start = t + bounds[k]; s._dur = bounds[k + 1] - bounds[k];
         const to = k === K - 1 ? Math.max(0.5, speech - bounds[k]) : s._dur - 0.05;
         s._words = Stage.wordTimes(s, k === 0 ? 0.05 : 0.04, to); s._chunks = null;
       });
-      project._groups.push({ _start: t, _dur: dur, _pcmF: pcm, _rate: rate });
+      project._groups.push(grp);
       t += dur;
     }
     return t;
@@ -39,7 +42,9 @@ const Recorder = (() => {
     return T => {
       let i = shots.length - 1;
       for (let j = 0; j < shots.length; j++) if (T < shots[j]._start + shots[j]._dur) { i = j; break; }
-      Stage.drawShot(ctx, W, H, shots[i], Math.max(0, T - shots[i]._start), { fonts, S, globalT: T, prev: i > 0 ? shots[i - 1] : null });
+      const g = shots[i]._grp; let amp = 0;
+      if (g && g._env) { const q = Math.floor((T - g._start) * 60); amp = g._env[Math.max(0, Math.min(g._env.length - 1, q))] || 0; }
+      Stage.drawShot(ctx, W, H, shots[i], Math.max(0, T - shots[i]._start), { fonts, S, globalT: T, amp, prev: i > 0 ? shots[i - 1] : null });
       return i;
     };
   }
