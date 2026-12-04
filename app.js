@@ -1,5 +1,5 @@
 /* منطق التطبيق 2.0: حكايات مصوّرة بلوحات لقطات متعددة */
-const VERSION = '2.0.0';
+const VERSION = '2.1.0';
 const $ = s => document.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => {
   const e = document.createElement(tag);
@@ -9,7 +9,35 @@ const el = (tag, attrs = {}, ...kids) => {
 };
 
 const FONTS = ['Cairo', 'Tajawal', 'Almarai', 'Readex Pro', 'El Messiri', 'Changa', 'Baloo Bhaijaan 2', 'Lalezar', 'Reem Kufi', 'IBM Plex Sans Arabic', 'Noto Kufi Arabic', 'Rubik', 'Harmattan', 'Markazi Text', 'Amiri', 'Mada'];
-const VOICES = 'Zephyr Puck Charon Kore Fenrir Leda Orus Aoede Callirrhoe Autonoe Enceladus Iapetus Umbriel Algieba Despina Erinome Algenib Rasalgethi Laomedeia Achernar Alnilam Schedar Gacrux Pulcherrima Achird Zubenelgenubi Vindemiatrix Sadachbia Sadaltager Sulafat'.split(' ');
+// الأصوات: [الاسم، الجنس، الوصف بالعربية]
+const VOICE_INFO = [
+  ['Zephyr', 'f', 'مشرق'], ['Kore', 'f', 'حازم وواضح'], ['Leda', 'f', 'شابّ'], ['Aoede', 'f', 'خفيف ومنساب'], ['Callirrhoe', 'f', 'مريح'],
+  ['Autonoe', 'f', 'مشرق'], ['Despina', 'f', 'ناعم'], ['Erinome', 'f', 'واضح'], ['Laomedeia', 'f', 'مرح'], ['Achernar', 'f', 'هادئ'],
+  ['Gacrux', 'f', 'ناضج'], ['Pulcherrima', 'f', 'مباشر'], ['Vindemiatrix', 'f', 'لطيف'], ['Sulafat', 'f', 'دافئ'],
+  ['Puck', 'm', 'مرح ونشيط'], ['Charon', 'm', 'معلوماتي رصين'], ['Fenrir', 'm', 'متحمس'], ['Orus', 'm', 'حازم'], ['Enceladus', 'm', 'هامس'],
+  ['Iapetus', 'm', 'واضح'], ['Umbriel', 'm', 'مريح'], ['Algieba', 'm', 'ناعم'], ['Algenib', 'm', 'خشن عميق'], ['Rasalgethi', 'm', 'معلوماتي'],
+  ['Alnilam', 'm', 'حازم'], ['Schedar', 'm', 'متزن'], ['Achird', 'm', 'ودود'], ['Zubenelgenubi', 'm', 'عفوي'], ['Sadachbia', 'm', 'حيوي'], ['Sadaltager', 'm', 'واسع المعرفة'],
+];
+const NICHES = [
+  'قصص حكمة وعبرة من التراث العربي', 'حكايات الملوك والحكماء', 'قصص الذكاء والدهاء', 'قصص من التاريخ العربي والإسلامي', 'قصص الأمثال العربية وأصلها',
+  'حكايات ألف ليلة وليلة', 'قصص الكرم والشجاعة والوفاء', 'قصص الصبر والتوكل والأمل', 'قصص نجاح وتحفيز', 'قصص الحيوان بعبرة', 'قصص أطفال بعبرة',
+  'قصص الغموض والجريمة', 'قصص التشويق والرعب الخفيف', 'قصص الخيال العلمي والذكاء الاصطناعي', 'حقائق وقصص غريبة من العالم', 'قصص من حضارات العالم القديمة', 'قصص من الحياة اليومية',
+];
+// أساليب الراوي: [الاسم بالعربية، التعليمة بالإنجليزية للنموذج]
+const STYLES = [
+  ['راوي حكايات دافئ', 'warm Arabic storyteller, dramatic but calm, medium pace, clear pronunciation'],
+  ['راوي دراما مشوّق وسريع', 'dramatic suspenseful narrator, fast-paced, gripping, clear Arabic pronunciation'],
+  ['حكيم هادئ وبطيء', 'calm wise elder narrator, slow and gentle pace, soothing, clear Arabic pronunciation'],
+  ['حماسي مثل صنّاع المحتوى', 'energetic fast-paced friendly YouTube explainer, excited, clear Arabic pronunciation'],
+  ['فصحى رصينة (نشرة)', 'formal Modern Standard Arabic, professional news-style narrator, measured pace, precise pronunciation'],
+  ['غموض وتشويق (همس)', 'mysterious hushed whisper-like narrator, suspenseful, slow pace, clear Arabic pronunciation'],
+  ['لهجة مصرية ودودة', 'Egyptian Arabic dialect, friendly and lively storyteller, medium pace'],
+  ['لهجة خليجية', 'Gulf Arabic dialect, warm storyteller, medium pace'],
+  ['لهجة شامية', 'Levantine Arabic dialect, warm storyteller, medium pace'],
+  ['لهجة مغاربية (تجريبية)', 'Maghrebi Arabic dialect, warm storyteller, medium pace'],
+];
+const keysOf = t => String(t || '').split(/[\s,;]+/).map(x => x.trim()).filter(x => x.length >= 20);
+const voiceName = n => { const v = VOICE_INFO.find(x => x[0] === n); return v ? `${v[1] === 'f' ? '♀' : '♂'} ${v[0]} — ${v[1] === 'f' ? 'أنثى' : 'ذكر'} · ${v[2]}` : n; };
 const LANGS = [['ar', 'العربية'], ['en', 'English'], ['fr', 'Français'], ['es', 'Español'], ['de', 'Deutsch'], ['tr', 'Türkçe']];
 const REGIONS = [['EG', 'مصر'], ['SA', 'السعودية'], ['DZ', 'الجزائر'], ['MA', 'المغرب'], ['AE', 'الإمارات'], ['IQ', 'العراق'], ['US', 'USA'], ['GB', 'UK'], ['FR', 'France'], ['GLOBAL', 'عالمي']];
 
@@ -68,43 +96,69 @@ function buildSettings() {
   const bind = (input, key, num) => { input.addEventListener('change', () => { S[key] = input.type === 'checkbox' ? input.checked : num ? +input.value : input.value; Settings.save(S); }); return input; };
   const check = (label, key) => el('label', { class: 'check' }, bind(el('input', { type: 'checkbox', checked: S[key] }), key), ' ' + label);
 
-  const ta = el('textarea', { rows: 4, dir: 'ltr', placeholder: 'AIza... (مفتاح في كل سطر)' }); ta.value = S.analysisKeys;
-  sec('🔑 مفاتيح التحليل والتوليد (النص + الصور)', field('مجموعة المفاتيح (تُستخدم بالتناوب)', bind(ta, 'analysisKeys'), 'تُحفظ على جهازك فقط داخل المتصفح.'));
-
-  const list = el('div', { class: 'vkeys' });
-  const redraw = () => {
-    list.replaceChildren();
-    S.voiceKeys.forEach((row, i) => {
-      const k = el('input', { type: 'password', dir: 'ltr', placeholder: 'مفتاح الصوت', value: row.key });
-      k.addEventListener('change', () => { row.key = k.value.trim(); Settings.save(S); });
-      const v = el('select', {}, VOICES.map(n => option(n, n, n === row.voice)));
-      v.addEventListener('change', () => { row.voice = v.value; Settings.save(S); });
-      const d = el('button', { class: 'icon', onclick: () => { S.voiceKeys.splice(i, 1); if (!S.voiceKeys.length) S.voiceKeys.push({ key: '', voice: 'Charon' }); Settings.save(S); redraw(); } }, '✕');
-      list.append(el('div', { class: 'vrow' }, k, v, d));
+  // مربع مفاتيح (نص + رفع ملف txt) — يُستخدم للتحليل/الصور وللصوت
+  const keyBox = (title, key, hint) => {
+    const ta = el('textarea', { rows: 4, dir: 'ltr', placeholder: 'AIza... (مفتاح في كل سطر)' }); ta.value = S[key];
+    const cnt = el('small', {}); const upd = () => { cnt.textContent = `عدد المفاتيح: ${keysOf(ta.value).length}`; };
+    ta.addEventListener('change', () => { S[key] = ta.value; Settings.save(S); upd(); }); upd();
+    const f = el('input', { type: 'file', accept: '.txt,text/plain', hidden: true });
+    f.addEventListener('change', async () => {
+      const file = f.files[0]; if (!file) return;
+      const found = [...new Set(keysOf(await file.text()))], have = new Set(keysOf(ta.value)), add = found.filter(k => !have.has(k));
+      ta.value = [...keysOf(ta.value), ...add].join('\n'); S[key] = ta.value; Settings.save(S); upd(); f.value = '';
+      toast(add.length ? `أُضيف ${add.length} مفتاح من الملف` : 'لم أجد مفاتيح جديدة في الملف');
     });
+    sec(title, field('المفاتيح (تُستخدم بالتناوب)', ta, hint), cnt, el('div', { class: 'row' }, el('button', { class: 'btn small ghost', onclick: () => f.click() }, '📄 رفع ملف txt بالمفاتيح'), f));
   };
-  redraw();
-  sec('🎙️ مفاتيح الصوت (مفتاح لكل صوت)', list,
-    el('button', { class: 'btn small ghost', onclick: () => { S.voiceKeys.push({ key: '', voice: VOICES[S.voiceKeys.length % VOICES.length] }); Settings.save(S); redraw(); } }, '＋ إضافة مفتاح وصوت'),
-    el('small', {}, 'يُستخدم صوت أول مفتاح صالح، وعند نفاد حصته ينتقل للمفتاح التالي بصوته.'));
+  keyBox('🔑 مفاتيح التحليل والتوليد (النص + الصور)', 'analysisKeys', 'تُحفظ على جهازك فقط داخل المتصفح.');
+  keyBox('🎙️ مفاتيح الصوت', 'voiceKeysText', 'يمكن أن تكون نفس مفاتيح التحليل أو مفاتيح حسابات أخرى.');
 
-  const am = el('select', {}, option(S.analysisModel, S.analysisModel, true)), tm = el('select', {}, option(S.ttsModel, S.ttsModel, true)), im = el('select', {}, option(S.imageModel, S.imageModel, true));
+  // اختيار صوت الراوي + معاينة
+  const vs = el('select', {}, el('optgroup', { label: '♀ أصوات نسائية' }, VOICE_INFO.filter(v => v[1] === 'f').map(v => option(v[0], voiceName(v[0]), v[0] === S.voice))),
+    el('optgroup', { label: '♂ أصوات رجالية' }, VOICE_INFO.filter(v => v[1] === 'm').map(v => option(v[0], voiceName(v[0]), v[0] === S.voice))));
+  bind(vs, 'voice');
+  const pst = el('div', { class: 'status' });
+  const pb = el('button', { class: 'btn small', onclick: async () => {
+    const keys = keysOf(S.voiceKeysText).length ? keysOf(S.voiceKeysText) : keysOf(S.analysisKeys);
+    if (!keys.length) return toast('أضف مفتاح صوت أولاً');
+    pb.disabled = true; pst.textContent = '⏳ أولّد المعاينة…'; pst.className = 'status busy';
+    try {
+      const sample = S.lang === 'ar' ? 'يُحكى أن ملكاً عظيماً، كان يحب الحكمة أكثر من الذهب. هذه معاينة لصوتي في الحكاية.' : 'Once upon a time, there was a wise king who loved wisdom more than gold. This is a preview of my voice.';
+      const r = await Gemini.tts(new Gemini.Pool(keys.map(k => ({ key: k, voice: vs.value }))), S, sample, { log: m => { pst.textContent = m; }, label: 'المعاينة' });
+      const ac = new (window.AudioContext || window.webkitAudioContext)(); await ac.resume();
+      const buf = ac.createBuffer(1, r.pcm.length, r.rate); buf.copyToChannel(r.pcm, 0);
+      const src = ac.createBufferSource(); src.buffer = buf; src.connect(ac.destination); src.start(); src.onended = () => ac.close();
+      pst.textContent = '🔊 ' + voiceName(vs.value); pst.className = 'status ok';
+    } catch (e) { pst.textContent = '❌ ' + (e.detail || e.message); pst.className = 'status err'; }
+    pb.disabled = false;
+  } }, '▶ معاينة الصوت');
+  sec('🗣️ صوت الراوي', field('اختر الصوت', vs, 'الأصوات مقسّمة إلى نسائية ورجالية مع وصف لطابع كل صوت.'), el('div', { class: 'row' }, pb), pst);
+
+  // النماذج: القوائم المستدعاة تُحفظ في الإعدادات
+  const M = S.models || { txt: [], img: [], tts: [] };
+  const mk = (arr, cur) => { const names = [...new Set([cur, ...(arr || [])])].filter(Boolean); return el('select', {}, names.map(n => option(n, n, n === cur))); };
+  const am = mk(M.txt, S.analysisModel), tm = mk(M.tts, S.ttsModel), im = mk(M.img, S.imageModel);
   bind(am, 'analysisModel'); bind(tm, 'ttsModel'); bind(im, 'imageModel');
-  const status = el('div', { class: 'status' });
+  const status = el('div', { class: 'status' + (S.modelsAt ? ' ok' : '') });
+  if (S.modelsAt) status.textContent = `✅ المحفوظة: ${M.txt.length} تحليل، ${M.img.length} صور، ${M.tts.length} صوت — آخر استدعاء ${new Date(S.modelsAt).toLocaleString('ar')}`;
   const fetchBtn = el('button', { class: 'btn', onclick: async () => {
-    const key = S.analysisKeys.split('\n').map(x => x.trim()).find(Boolean) || S.voiceKeys.find(v => v.key)?.key;
+    const key = keysOf(S.analysisKeys)[0] || keysOf(S.voiceKeysText)[0];
     if (!key) return toast('أضف مفتاحاً أولاً');
-    status.textContent = '⏳ جاري الاتصال بـ Gemini…'; status.className = 'status busy';
+    fetchBtn.disabled = true; status.textContent = '⏳ جاري الاتصال بـ Gemini…'; status.className = 'status busy';
     try {
       const ms = await Gemini.listModels(key), gen = ms.filter(m => m.methods.includes('generateContent'));
-      const tts = gen.filter(m => /tts/i.test(m.name)), img = gen.filter(m => /image/i.test(m.name) && !/tts/i.test(m.name));
-      const txt = gen.filter(m => /^gemini/.test(m.name) && !/tts|image|embedding|live|audio|robotics|computer/i.test(m.name));
-      const fill = (sel, arr, key, prefer) => { sel.replaceChildren(...arr.map(m => option(m.name, m.name, m.name === S[key]))); if (arr.length && !arr.find(m => m.name === S[key])) { S[key] = (prefer && arr.find(m => prefer.test(m.name)) || arr[0]).name; sel.value = S[key]; } };
-      fill(am, txt, 'analysisModel', /2\.5-flash$/); fill(tm, tts, 'ttsModel'); fill(im, img, 'imageModel', /flash-image/);
+      const tts = gen.filter(m => /tts/i.test(m.name)).map(m => m.name), img = gen.filter(m => /image/i.test(m.name) && !/tts/i.test(m.name)).map(m => m.name);
+      const txt = gen.filter(m => /^gemini/.test(m.name) && !/tts|image|embedding|live|audio|robotics|computer/i.test(m.name)).map(m => m.name);
+      S.models = { txt, img, tts }; S.modelsAt = Date.now();
+      const pick = (arr, cur, prefer) => arr.includes(cur) ? cur : ((prefer && arr.find(n => prefer.test(n))) || arr[0] || cur);
+      S.analysisModel = pick(txt, S.analysisModel, /2\.5-flash$/); S.ttsModel = pick(tts, S.ttsModel); S.imageModel = pick(img, S.imageModel, /flash-image/);
       Settings.save(S);
-      status.textContent = `✅ تم الاتصال — ${txt.length} نموذج تحليل، ${img.length} نموذج صور، ${tts.length} نموذج صوت` + (img.length ? '' : ' ⚠️ لا يوجد نموذج صور متاح لحسابك'); status.className = 'status ok';
+      const refill = (sel, arr, cur) => { sel.replaceChildren(...[...new Set([cur, ...arr])].filter(Boolean).map(n => option(n, n, n === cur))); };
+      refill(am, txt, S.analysisModel); refill(im, img, S.imageModel); refill(tm, tts, S.ttsModel);
+      status.textContent = `✅ حُفظت القوائم: ${txt.length} تحليل، ${img.length} صور، ${tts.length} صوت` + (img.length ? '' : ' ⚠️ لا يوجد نموذج صور متاح لحسابك'); status.className = 'status ok';
     } catch (e) { status.textContent = '❌ ' + e.message; status.className = 'status err'; }
-  } }, '🔄 استدعاء النماذج');
+    fetchBtn.disabled = false;
+  } }, '🔄 استدعاء النماذج وحفظها');
   sec('🤖 النماذج', field('نموذج التحليل والكتابة', am), field('نموذج الصور', im), field('نموذج الصوت', tm), fetchBtn, status);
 
   const fs = el('select', {}, FONTS.map(f => option(f, f, f === S.bodyFont))), cc = el('input', { type: 'color', value: S.capColor });
@@ -115,12 +169,20 @@ function buildSettings() {
   bind(fs, 'bodyFont'); bind(cc, 'capColor'); bind(cp, 'capPos'); pv();
   sec('🔤 الترجمة (كلمة بكلمة)', field('الخط', fs), field('لون الكلمة الحالية', cc), field('موضع الترجمة', cp), prev);
 
+  const inList = NICHES.includes(S.niche);
+  const nicheSel = el('select', {}, [...NICHES.map(n => option(n, n, n === S.niche)), option('__custom', '✏️ نوع آخر (أكتبه بنفسي)…', !inList)]);
+  const nicheCustom = el('input', { placeholder: 'اكتب نوع القصص', value: inList ? '' : S.niche }); nicheCustom.hidden = inList;
+  nicheSel.addEventListener('change', () => { if (nicheSel.value === '__custom') { nicheCustom.hidden = false; nicheCustom.focus(); } else { nicheCustom.hidden = true; S.niche = nicheSel.value; Settings.save(S); } });
+  nicheCustom.addEventListener('change', () => { if (nicheCustom.value.trim()) { S.niche = nicheCustom.value.trim(); Settings.save(S); } });
+  const styleKnown = STYLES.some(x => x[1] === S.style);
+  const styleSel = el('select', {}, [...STYLES.map(([n, v]) => option(v, n, v === S.style)), ...(styleKnown ? [] : [option(S.style, 'مخصص (من الإعدادات السابقة)', true)])]);
+  bind(styleSel, 'style');
   const lang = el('select', {}, LANGS.map(([c, n]) => option(c, n, c === S.lang))), reg = el('select', {}, REGIONS.map(([c, n]) => option(c, n, c === S.region)));
   const kk = el('select', {}, [[4, '4 لقطات (أوضح — موصى به)'], [6, '6 لقطات (أقل استهلاكاً للحصة)']].map(([v, n]) => option(v, n, +v === +S.shotsPerSheet)));
   sec('🌍 القصة والترند',
     field('لغة المحتوى', bind(lang, 'lang')), field('بلد الجمهور (للترند)', bind(reg, 'region')),
-    field('المجال / نوع القصص', bind(el('input', { value: S.niche }), 'niche'), 'يبحث Gemini عن الأكثر رواجاً داخل هذا المجال.'),
-    field('أسلوب أداء الراوي', bind(el('input', { dir: 'ltr', value: S.style }), 'style'), 'بالإنجليزية.'),
+    field('نوع القصص', nicheSel, 'يبحث Gemini عن الأكثر رواجاً ضمن هذا النوع.'), nicheCustom,
+    field('أسلوب الراوي', styleSel, 'يحدد اللهجة والإيقاع ونبرة الأداء.'),
     field('مدة الفيديو المستهدفة (ثانية)', bind(el('input', { type: 'number', min: 30, max: 240, value: S.targetSeconds }), 'targetSeconds', true)),
     field('عدد اللقطات في كل لوحة', bind(kk, 'shotsPerSheet', true)),
     check('البحث عن القصص الرائجة في Google', 'useTrends'));
@@ -177,15 +239,15 @@ const ui = {
 /* ---------- المسار ---------- */
 function pools() {
   return {
-    analysis: new Gemini.Pool(S.analysisKeys.split('\n').map(k => ({ key: k.trim() })).filter(e => e.key)),
-    voice: new Gemini.Pool(S.voiceKeys.filter(v => v.key).map(v => ({ key: v.key.trim(), voice: v.voice }))),
+    analysis: new Gemini.Pool(keysOf(S.analysisKeys).map(k => ({ key: k }))),
+    voice: new Gemini.Pool((keysOf(S.voiceKeysText).length ? keysOf(S.voiceKeysText) : keysOf(S.analysisKeys)).map(k => ({ key: k, voice: S.voice }))),
   };
 }
 
 async function start(project) {
   if (running) return toast('هناك فيديو قيد الإنشاء الآن');
   const demo = project?.demo;
-  if (!demo && !S.analysisKeys.trim() && !S.voiceKeys.some(v => v.key)) { toast('أضف مفاتيح Gemini في الإعدادات أولاً'); show('settings'); return; }
+  if (!demo && !keysOf(S.analysisKeys).length && !keysOf(S.voiceKeysText).length) { toast('أضف مفاتيح Gemini في الإعدادات أولاً'); show('settings'); return; }
   project = project || { id: uid(), created: Date.now(), updated: Date.now(), status: 'running', topic: '', shots: null, trendText: '' };
   project.status = 'running'; project.reason = '';
   const K = project.K = project.K || (demo ? 4 : (+S.shotsPerSheet === 6 ? 6 : 4)), L = Sheets.layout(K);

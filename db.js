@@ -32,7 +32,7 @@ const Settings = (() => {
   const KEY = 'vf_settings_v2', OLD = 'vf_settings_v1';
   const defaults = {
     analysisKeys: '',               // مفتاح في كل سطر (نص + صور)
-    voiceKeys: [{ key: '', voice: 'Charon' }],
+    voiceKeysText: '', voice: 'Charon', models: null, modelsAt: 0,
     analysisModel: 'gemini-2.5-flash', ttsModel: 'gemini-2.5-flash-preview-tts', imageModel: 'gemini-2.5-flash-image',
     bodyFont: 'Cairo', capColor: '#FFD400', capPos: 'middle',
     lang: 'ar', region: 'EG', niche: 'قصص حكمة وعبرة من التراث العربي',
@@ -40,13 +40,21 @@ const Settings = (() => {
     useTrends: true, targetSeconds: 90, shotsPerSheet: 4, imageSize: 'auto', castSheet: true, enhance: true, review: false,
     concurrency: 2, imgConcurrency: 2, quality: '720', fps: 30, encoder: 'fast', autoDownload: true, autoResume: true,
   };
+  function migrate(s) {                      // ترحيل مفاتيح الصوت القديمة (قائمة) إلى نص + صوت واحد
+    if (Array.isArray(s.voiceKeys)) {
+      if (!s.voiceKeysText) s.voiceKeysText = s.voiceKeys.map(v => v.key).filter(Boolean).join('\n');
+      if (s.voice === 'Charon' && s.voiceKeys[0]?.voice) s.voice = s.voiceKeys[0].voice;
+      delete s.voiceKeys;
+    }
+    return s;
+  }
   function load() {
     try {
       const raw = localStorage.getItem(KEY);
-      if (raw) return { ...defaults, ...JSON.parse(raw) };
+      if (raw) return migrate({ ...defaults, ...JSON.parse(raw) });
       const old = JSON.parse(localStorage.getItem(OLD) || '{}'); // ترحيل المفاتيح والنماذج فقط
       const keep = {}; ['analysisKeys', 'voiceKeys', 'analysisModel', 'ttsModel', 'lang', 'region', 'quality', 'fps', 'encoder', 'autoDownload', 'autoResume', 'bodyFont'].forEach(k => { if (old[k] !== undefined) keep[k] = old[k]; });
-      return { ...defaults, ...keep };
+      return migrate({ ...defaults, ...keep });
     } catch { return { ...defaults }; }
   }
   function save(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch {} }
