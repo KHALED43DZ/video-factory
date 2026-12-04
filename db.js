@@ -1,11 +1,14 @@
-/* تخزين محلي: IndexedDB للمشاريع والفيديوهات، localStorage للإعدادات */
+/* تخزين محلي: IndexedDB للمشاريع والفيديوهات والأصول، localStorage للإعدادات */
 const DB = (() => {
   let dbp;
   function open() {
     if (dbp) return dbp;
     dbp = new Promise((res, rej) => {
-      const r = indexedDB.open('vfactory', 1);
-      r.onupgradeneeded = () => { r.result.createObjectStore('projects', { keyPath: 'id' }); r.result.createObjectStore('videos', { keyPath: 'id' }); };
+      const r = indexedDB.open('vfactory', 2);
+      r.onupgradeneeded = () => {
+        const db = r.result;
+        ['projects', 'videos', 'assets'].forEach(n => { if (!db.objectStoreNames.contains(n)) db.createObjectStore(n, { keyPath: 'id' }); });
+      };
       r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
     });
     return dbp;
@@ -26,19 +29,26 @@ const DB = (() => {
 })();
 
 const Settings = (() => {
-  const KEY = 'vf_settings_v1';
+  const KEY = 'vf_settings_v2', OLD = 'vf_settings_v1';
   const defaults = {
-    analysisKeys: '',               // مفتاح في كل سطر
-    voiceKeys: [{ key: '', voice: 'Kore' }],
-    analysisModel: 'gemini-2.5-flash',
-    ttsModel: 'gemini-2.5-flash-preview-tts',
-    titleFont: 'Lalezar', bodyFont: 'Cairo',
-    lang: 'ar', region: 'EG', niche: 'الذكاء الاصطناعي والتقنية',
-    style: 'Egyptian Arabic, energetic, fast-paced, friendly YouTube explainer',
-    useTrends: true, scenes: 9, targetSeconds: 70,
-    concurrency: 3, quality: '720', fps: 30, encoder: 'fast', autoDownload: true, autoResume: true,
+    analysisKeys: '',               // مفتاح في كل سطر (نص + صور)
+    voiceKeys: [{ key: '', voice: 'Charon' }],
+    analysisModel: 'gemini-2.5-flash', ttsModel: 'gemini-2.5-flash-preview-tts', imageModel: 'gemini-2.5-flash-image',
+    bodyFont: 'Cairo', capColor: '#FFD400', capPos: 'middle',
+    lang: 'ar', region: 'EG', niche: 'قصص حكمة وعبرة من التراث العربي',
+    style: 'warm Arabic storyteller, dramatic but calm, medium pace, clear pronunciation',
+    useTrends: true, targetSeconds: 90, shotsPerSheet: 4, imageSize: 'auto', castSheet: true, enhance: true, review: false,
+    concurrency: 2, imgConcurrency: 2, quality: '720', fps: 30, encoder: 'fast', autoDownload: true, autoResume: true,
   };
-  function load() { try { return { ...defaults, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return { ...defaults }; } }
+  function load() {
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (raw) return { ...defaults, ...JSON.parse(raw) };
+      const old = JSON.parse(localStorage.getItem(OLD) || '{}'); // ترحيل المفاتيح والنماذج فقط
+      const keep = {}; ['analysisKeys', 'voiceKeys', 'analysisModel', 'ttsModel', 'lang', 'region', 'quality', 'fps', 'encoder', 'autoDownload', 'autoResume', 'bodyFont'].forEach(k => { if (old[k] !== undefined) keep[k] = old[k]; });
+      return { ...defaults, ...keep };
+    } catch { return { ...defaults }; }
+  }
   function save(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch {} }
   return { load, save, defaults };
 })();

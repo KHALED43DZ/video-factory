@@ -33,13 +33,13 @@ const Gemini = (() => {
       if (!e) {
         const soon = pool.items.filter(x => !x.bad).map(x => x.dead - Date.now()).sort((a, b) => a - b)[0];
         if (soon !== undefined && soon < 90000 && ++waits <= 2) { log?.(`⏱️ حد الدقيقة: أنتظر ${Math.ceil(soon / 1000)} ثانية`); await new Promise(r => setTimeout(r, soon + 500)); continue; }
-        throw new QuotaError('استُنفدت الحصة لكل المفاتيح');
+        const qe = new QuotaError('استُنفدت الحصة لكل المفاتيح'); qe.zero = !!pool.lastZero; qe.detail = pool.lastDetail || ''; throw qe;
       }
       try { return await fn(e); }
       catch (err) {
         if (signal?.aborted) throw err;
         const st = err.status;
-        if (st === 429 || /quota|rate/i.test(err.detail || '')) { const d = err.detail || ''; const zero = /limit:\s*0/i.test(d); log?.(`⏳ ${label} المفتاح …${e.key.slice(-4)}: ${zero ? 'هذا النموذج/الأداة غير متاحة في الحصة المجانية' : 'بلغ الحد'} — ${d.slice(0, 90)}`); pool.cool(e, zero || /PerDay|per day|daily/i.test(d) ? 8 * 3600e3 : 65e3); }
+        if (st === 429 || /quota|rate/i.test(err.detail || '')) { const d = err.detail || ''; const zero = /limit:\s*0/i.test(d); pool.lastZero = zero; pool.lastDetail = d; log?.(`⏳ ${label} المفتاح …${e.key.slice(-4)}: ${zero ? 'هذا النموذج/الأداة غير متاحة في الحصة المجانية' : 'بلغ الحد'} — ${d.slice(0, 90)}`); pool.cool(e, zero || /PerDay|per day|daily/i.test(d) ? 8 * 3600e3 : 65e3); }
         else if (st === 400 && /API key|API_KEY/i.test(err.detail || '') || st === 403 || st === 401) { log?.(`⚠️ المفتاح …${e.key.slice(-4)} غير صالح أو غير مصرّح`); pool.ban(e); }
         else if (st >= 500 || !st) { if (++attempts > 3) throw err; log?.(`🔁 خطأ مؤقت، إعادة المحاولة (${attempts})`); await new Promise(r => setTimeout(r, 1500 * attempts)); }
         else throw err;
@@ -61,7 +61,7 @@ const Gemini = (() => {
   async function trends(pool, S, { signal, log, avoid = [] }) {
     const langName = { ar: 'العربية', en: 'English', fr: 'Français', es: 'Español', de: 'Deutsch', tr: 'Türkçe' }[S.lang] || S.lang;
     const prompt = `ابحث على الويب الآن عن المواضيع الأكثر رواجاً وبحثاً هذه الأيام في مجال: "${S.niche}" ` +
-      `(الجمهور: ${S.region}، لغة المحتوى: ${langName}). أعطني 5 مواضيع مرتبة حسب الرواج، لكل موضوع: عنوان قصير + لماذا هو رائج الآن + زاوية تعليمية مشوّقة تصلح لفيديو من 60 ثانية. ` +
+      `(الجمهور: ${S.region}، لغة المحتوى: ${langName}). أعطني 5 مواضيع مرتبة حسب الرواج، لكل موضوع: عنوان قصير + لماذا هو رائج الآن + فكرة قصة قصيرة مؤثرة (حكاية/عبرة) تصلح لفيديو مصوّر من دقيقتين. ` +
       (avoid.length ? `تجنّب هذه المواضيع التي صنعتها سابقاً: ${avoid.slice(-15).join(' | ')}.` : '');
     const j = await withPool(pool, e => call(`models/${S.analysisModel}:generateContent`, e.key, {
       contents: [{ parts: [{ text: prompt }] }], tools: [{ google_search: {} }],
@@ -69,22 +69,25 @@ const Gemini = (() => {
     return text(j);
   }
 
-  const POSES = 'idle | pointUp | shrug | pointRight | pointLeft | present';
+  const CAMS = 'zoomIn | zoomOut | panLeft | panRight | panUp | shake';
   async function script(pool, S, trendText, { signal, log }) {
-    const langName = { ar: 'العربية (بلهجة سهلة قريبة من الناس)', en: 'English', fr: 'Français', es: 'Español', de: 'Deutsch', tr: 'Türkçe' }[S.lang] || S.lang;
-    const sys = `أنت كاتب فيديوهات تعليمية قصيرة عمودية (ريلز/تيك توك) سريعة الإيقاع. اللغة: ${langName}. المدة المستهدفة ≈ ${S.targetSeconds} ثانية، عدد المشاهد ${S.scenes}.
-أعد JSON فقط بهذا الشكل بالضبط:
-{"topic":"عنوان الفيديو","scenes":[{
- "kicker":"سطر صغير رمادي فوق العنوان (3-6 كلمات)",
- "title":"عنوان كبير جذاب (2-4 كلمات)",
- "titleColor":"red|black",
- "pose":"${POSES}",
- "narration":"الجملة المنطوقة في هذا المشهد (12-25 كلمة، حماسية، مباشرة)",
- "card":{"header":"عنوان الشريط الأسود","layout":"tiles|checklist|progress|bullets|stat","footer":"اختياري لـ stat",
-   "stat":{"value":"60","unit":"ثانية","fill":0.8},
-   "items":[{"label":"كلمة أو اسم قصير","emoji":"🎬","icon":"اختياري مثل logos:google-gemini أو mdi:rocket-launch","cue":"كلمة من narration تظهر عندها هذه العناصر"}]}}]}
-قواعد: المشهد الأول خطّاف قوي (layout=stat)، الأخير دعوة للمتابعة والتفاعل. tiles: من 2 إلى 3 عناصر فقط وأسماء قصيرة جداً. checklist/progress/bullets: من 3 إلى 5 عناصر. كل عنصر له emoji مناسب. لا تضع نصاً طويلاً داخل العناصر. نوّع الـpose والـlayout بين المشاهد. المعلومات دقيقة ومفيدة وغير مبالغ فيها.`;
-    const user = `المواضيع الرائجة (اختر الأنسب والأكثر فائدة وإثارة منها):\n${trendText || S.niche}\n\nاكتب سيناريو الفيديو الآن.`;
+    const K = S.shotsPerSheet === 6 ? 6 : 4;
+    const langName = { ar: 'العربية الفصحى المبسّطة', en: 'English', fr: 'Français', es: 'Español', de: 'Deutsch', tr: 'Türkçe' }[S.lang] || S.lang;
+    const total = Math.max(K, Math.round(S.targetSeconds / 3.5 / K) * K);
+    const sys = `أنت كاتب حكايات مصوّرة قصيرة عمودية (ريلز/تيك توك/يوتيوب شورتس) وأنت أيضاً مخرج لقطات. اللغة: ${langName}.
+اكتب قصة مشوّقة ذات بداية وعقدة ونهاية وعبرة. عدد اللقطات بالضبط ${total} لقطة، وكل لقطة مدتها نحو 3.5 ثانية.
+أعد JSON فقط بهذا الشكل:
+{"topic":"عنوان القصة",
+ "style":"وصف الأسلوب الفني بالإنجليزية للصور: مثال: hand-drawn cartoon illustration, bold black outlines, warm golden palette, rich Arabian architecture, cinematic lighting",
+ "characters":[{"name":"English short name","look":"وصف بصري مفصّل وثابت بالإنجليزية: العمر، الجسم، الوجه، اللحية، العمامة/الملابس وألوانها، الإكسسوارات"}],
+ "shots":[{
+   "narration":"الجملة المنطوقة بالضبط بدون تشكيل (8 إلى 13 كلمة)",
+   "speech":"نفس الجملة تماماً مع التشكيل الكامل لتحسين النطق",
+   "image":"وصف اللقطة بالإنجليزية: نوع اللقطة (extreme close-up / close-up / medium / wide / over-the-shoulder / from behind)، الشخصيات الظاهرة بأسمائها، المكان، الفعل، التعبير على الوجه، الإضاءة",
+   "camera":"${CAMS}",
+   "transition":"cut | fade | push"}]}
+قواعد: اللقطة الأولى خطّاف قوي يشدّ المشاهد، والأخيرة العبرة ثم دعوة للمتابعة. نوّع أنواع اللقطات وحركات الكاميرا (zoomIn للتشويق، shake للغضب أو الصدمة، zoomOut للكشف، pan للمكان). لا تضع نصوصاً أو لافتات أو فقاعات كلام داخل وصف الصور. الشخصيات قليلة (2 إلى 4) وثابتة. السرد متصل ومتدرج بحيث تُكمل كل لقطة التي قبلها. المحتوى مناسب لكل الأعمار وخالٍ من تصوير الأنبياء والصحابة.`;
+    const user = `المواضيع والأفكار الرائجة (اختر الأنسب كقصة مؤثرة):\n${trendText || S.niche}\n\nاكتب الحكاية الآن.`;
     const j = await withPool(pool, e => call(`models/${S.analysisModel}:generateContent`, e.key, {
       systemInstruction: { parts: [{ text: sys }] },
       contents: [{ parts: [{ text: user }] }],
@@ -92,27 +95,65 @@ const Gemini = (() => {
     }, signal), { signal, log, label: 'السيناريو' });
     let raw = text(j).trim().replace(/^```json|```$/g, '').trim();
     let obj; try { obj = JSON.parse(raw); } catch { const m = raw.match(/\{[\s\S]*\}/); obj = JSON.parse(m[0]); }
-    return normalize(obj);
+    return normalize(obj, K);
   }
 
-  function normalize(obj) {
-    const poses = ['idle', 'pointUp', 'shrug', 'pointRight', 'pointLeft', 'present'];
-    const layouts = ['tiles', 'checklist', 'progress', 'bullets', 'stat'];
-    const scenes = (obj.scenes || []).filter(s => s && s.narration).map((s, i) => {
-      const card = s.card || {};
-      let items = (card.items || []).slice(0, 5).map(it => typeof it === 'string' ? { label: it } : it).filter(it => it && it.label);
-      let layout = layouts.includes(card.layout) ? card.layout : 'bullets';
-      if (layout === 'tiles') items = items.slice(0, 3);
-      if (layout !== 'stat' && !items.length) layout = 'stat';
-      return {
-        kicker: s.kicker || '', title: s.title || '', titleColor: s.titleColor === 'black' ? 'black' : 'red',
-        pose: poses.includes(s.pose) ? s.pose : poses[(i % (poses.length - 1)) + 1],
-        narration: String(s.narration).trim(),
-        card: { header: card.header || '', layout, footer: card.footer || '', stat: card.stat || null, items },
-      };
-    });
-    if (!scenes.length) throw new Error('الاستجابة لا تحتوي مشاهد');
-    return { topic: obj.topic || scenes[0].title, scenes };
+  function normalize(obj, K) {
+    K = K || 4;
+    const cams = ['zoomIn', 'zoomOut', 'panLeft', 'panRight', 'panUp', 'shake'], trs = ['cut', 'fade', 'push'];
+    let shots = (obj.shots || []).filter(s => s && s.narration && s.image).map((s, i) => ({
+      narration: String(s.narration).trim(), speech: String(s.speech || s.narration).trim(), image: String(s.image).trim(),
+      camera: cams.includes(s.camera) ? s.camera : cams[i % 3], transition: trs.includes(s.transition) ? s.transition : 'fade',
+    }));
+    if (!shots.length) throw new Error('الاستجابة لا تحتوي لقطات');
+    let rem = shots.length % K;                           // اجعل العدد من مضاعفات K بحذف لقطات من الوسط
+    if (rem) { if (shots.length < K) throw new Error('عدد اللقطات أقل من المطلوب'); shots.splice(Math.floor(shots.length / 2), rem); }
+    const characters = (obj.characters || []).filter(c => c && c.name && c.look).slice(0, 5);
+    return { topic: obj.topic || 'حكاية', style: obj.style || 'hand-drawn cartoon illustration, bold black outlines, warm palette, cinematic lighting', characters, shots };
+  }
+
+  // يبني نص طلب لوحة من K لقطات
+  function sheetPrompt(project, S, g, K) {
+    const L = Sheets.layout(K), pos = Sheets.POS[K];
+    const shots = project.shots.slice(g * K, g * K + K);
+    const cast = project.characters.map(c => `- ${c.name}: ${c.look}`).join('\n');
+    const panels = shots.map((s, i) => `Panel ${pos[i]}: ${s.image}`).join('\n');
+    return `Create ONE single image: a storyboard sheet containing exactly ${K} separate vertical (portrait) panels arranged in a grid of ${L.cols} columns and ${L.rows} rows.
+Separate the panels with thick, flat, solid pure magenta (#FF00FF) gutters, and a solid magenta outer border. The gutters must be perfectly straight and uniform, and every panel must be a clean rectangle that fills its cell completely (full-bleed art).
+Art style (identical in every panel): ${project.style}.
+Characters (keep their look, clothing and colors EXACTLY identical in every panel${project.cast ? ' and exactly like the attached character reference image' : ''}):
+${cast}
+${panels}
+Strict rules: no text, no letters, no captions, no numbers, no speech bubbles, no watermarks, no logos. Keep the same art style, lighting palette and characters across all panels.`;
+  }
+  function castPrompt(project) {
+    return `Character design reference sheet in the art style: ${project.style}. Show each character full-body, front-facing, standing side by side on a plain neutral light background, clearly separated, with a small close-up face portrait of each above them. Same style for all. No text, no labels, no watermarks.
+Characters:
+${project.characters.map(c => `- ${c.name}: ${c.look}`).join('\n')}`;
+  }
+
+  // يولّد صورة؛ يعيد { b64, mime }
+  async function image(pool, S, prompt, { refs = [], aspect = '9:16', signal, log, label }) {
+    return withPool(pool, async e => {
+      const parts = [{ text: prompt }, ...refs.map(b => ({ inlineData: { mimeType: 'image/png', data: b } }))];
+      const attempts = [
+        { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: aspect, ...(S.imageSize !== 'auto' ? { imageSize: S.imageSize } : {}) } },
+        { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: aspect } },
+        { responseModalities: ['TEXT', 'IMAGE'] },
+      ];
+      let j, lastErr;
+      for (const gc of attempts) {
+        try { j = await call(`models/${S.imageModel}:generateContent`, e.key, { contents: [{ parts }], generationConfig: gc }, signal); break; }
+        catch (err) { lastErr = err; if (err.status === 400 && /image|aspect|modalit|config|size/i.test(err.detail || '')) { log?.('↻ أعدّل إعدادات طلب الصورة وأعيد المحاولة'); continue; } throw err; }
+      }
+      if (!j) throw lastErr;
+      const part = (j.candidates?.[0]?.content?.parts || []).find(p => p.inlineData?.data);
+      if (!part) {
+        const why = text(j).slice(0, 140) || j.candidates?.[0]?.finishReason || j.promptFeedback?.blockReason || 'لم ترجع صورة';
+        const err = new Error('رفض النموذج توليد الصورة: ' + why); err.status = 422; throw err;
+      }
+      return { b64: part.inlineData.data, mime: part.inlineData.mimeType || 'image/png' };
+    }, { signal, log, label: label || 'الصورة' });
   }
 
   function b64ToBytes(b64) { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
@@ -144,5 +185,5 @@ const Gemini = (() => {
     return pcm.slice(a, b + 1);
   }
 
-  return { Pool, QuotaError, KeyError, listModels, trends, script, tts, normalize };
+  return { Pool, QuotaError, KeyError, listModels, trends, script, tts, normalize, image, sheetPrompt, castPrompt };
 })();

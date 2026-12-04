@@ -1,6 +1,6 @@
 {
-  "name": "مصنع الفيديو",
-  "short_name": "مصنع الفيديو",
+  "name": "مصنع الحكايات",
+  "short_name": "مصنع الحكايات",
   "lang": "ar",
   "dir": "rtl",
   "start_url": "./index.html",

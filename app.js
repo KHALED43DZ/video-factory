@@ -1,5 +1,5 @@
-/* منطق التطبيق: الواجهات، الإعدادات، مسار الإنشاء، الاستكمال */
-const VERSION = '1.0.1';
+/* منطق التطبيق 2.0: حكايات مصوّرة بلوحات لقطات متعددة */
+const VERSION = '2.0.0';
 const $ = s => document.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => {
   const e = document.createElement(tag);
@@ -8,48 +8,43 @@ const el = (tag, attrs = {}, ...kids) => {
   return e;
 };
 
-const FONTS = [
-  ['Lalezar', 400], ['Cairo', 800], ['Tajawal', 800], ['Almarai', 800], ['Readex Pro', 700], ['El Messiri', 700],
-  ['Changa', 800], ['Baloo Bhaijaan 2', 800], ['Reem Kufi', 700], ['IBM Plex Sans Arabic', 700], ['Noto Kufi Arabic', 800],
-  ['Rubik', 800], ['Harmattan', 700], ['Markazi Text', 700], ['Amiri', 700], ['Mada', 900],
-];
+const FONTS = ['Cairo', 'Tajawal', 'Almarai', 'Readex Pro', 'El Messiri', 'Changa', 'Baloo Bhaijaan 2', 'Lalezar', 'Reem Kufi', 'IBM Plex Sans Arabic', 'Noto Kufi Arabic', 'Rubik', 'Harmattan', 'Markazi Text', 'Amiri', 'Mada'];
 const VOICES = 'Zephyr Puck Charon Kore Fenrir Leda Orus Aoede Callirrhoe Autonoe Enceladus Iapetus Umbriel Algieba Despina Erinome Algenib Rasalgethi Laomedeia Achernar Alnilam Schedar Gacrux Pulcherrima Achird Zubenelgenubi Vindemiatrix Sadachbia Sadaltager Sulafat'.split(' ');
 const LANGS = [['ar', 'العربية'], ['en', 'English'], ['fr', 'Français'], ['es', 'Español'], ['de', 'Deutsch'], ['tr', 'Türkçe']];
 const REGIONS = [['EG', 'مصر'], ['SA', 'السعودية'], ['DZ', 'الجزائر'], ['MA', 'المغرب'], ['AE', 'الإمارات'], ['IQ', 'العراق'], ['US', 'USA'], ['GB', 'UK'], ['FR', 'France'], ['GLOBAL', 'عالمي']];
 
 let S = Settings.load();
-let running = null; // {ctrl, project}
+let running = null;
 
 /* ---------- عام ---------- */
-function toast(msg) { const t = el('div', { class: 'toast' }, msg); document.body.append(t); setTimeout(() => t.classList.add('show'), 10); setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 300); }, 3200); }
+function toast(msg) { const t = el('div', { class: 'toast' }, msg); document.body.append(t); setTimeout(() => t.classList.add('show'), 10); setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 300); }, 3400); }
 function show(view) { ['home', 'progress', 'settings'].forEach(v => $('#' + v).hidden = v !== view); window.scrollTo(0, 0); }
-function fontsCfg() {
-  const find = n => FONTS.find(f => f[0] === n) || FONTS[0];
-  const t = find(S.titleFont), b = find(S.bodyFont);
-  return { title: `"${t[0]}", "Cairo", sans-serif`, titleW: t[1], body: `"${b[0]}", "Cairo", sans-serif` };
-}
+const fontsCfg = () => ({ body: `"${S.bodyFont}", "Cairo", sans-serif` });
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function wakeLock() { try { return await navigator.wakeLock?.request('screen'); } catch { return null; } }
+const b64ToBlob = (b64, mime = 'image/png') => { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Blob([u], { type: mime }); };
+const blobToB64 = blob => new Promise(r => { const f = new FileReader(); f.onload = () => r(String(f.result).split(',')[1]); f.readAsDataURL(blob); });
+// نسخة قابلة للتخزين (بدون حقول التشغيل المؤقتة)
+const clean = p => { const o = {}; for (const [k, v] of Object.entries(p)) if (!k.startsWith('_')) o[k] = v; if (o.shots) o.shots = o.shots.map(s => Object.fromEntries(Object.entries(s).filter(([k]) => !k.startsWith('_')))); return o; };
+const save = p => { p.updated = Date.now(); return DB.put('projects', clean(p)); };
 
 /* ---------- الرئيسية ---------- */
 async function renderHome() {
   $('#ver').textContent = 'v' + VERSION;
   const projects = (await DB.all('projects')).filter(p => p.status !== 'done').sort((a, b) => b.updated - a.updated);
   const videos = (await DB.all('videos')).sort((a, b) => b.created - a.created);
-
   const box = $('#unfinished'); box.replaceChildren();
   projects.forEach(p => {
-    const total = p.scenes?.length || 0, ready = (p.scenes || []).filter(s => s.audio).length;
+    const K = p.K || 4, nG = p.shots ? p.shots.length / K : 0;
+    const sh = (p.sheets || []).filter(Boolean).length, au = (p.audio || []).filter(Boolean).length;
     box.append(el('div', { class: 'card pending' },
       el('div', { class: 'ptitle' }, '⏸️ ' + (p.topic || 'مشروع قيد التحضير')),
-      el('div', { class: 'psub' }, total ? `جاهز ${ready}/${total} مشهد` : 'لم يُكتب السيناريو بعد', ' — ', p.reason || 'متوقف'),
+      el('div', { class: 'psub' }, nG ? `لوحات ${sh}/${nG} — صوت ${au}/${nG}` : 'لم تُكتب القصة بعد', ' — ', p.reason || 'متوقف'),
       el('div', { class: 'row' },
         el('button', { class: 'btn small', onclick: () => start(p) }, '▶ استكمال'),
         el('button', { class: 'btn small ghost', onclick: async () => { await DB.del('projects', p.id); renderHome(); } }, '🗑 حذف'))));
   });
   $('#unfinishedWrap').hidden = !projects.length;
-
   const vb = $('#videos'); vb.replaceChildren();
   videos.forEach(v => {
     const url = URL.createObjectURL(v.blob);
@@ -65,18 +60,17 @@ async function renderHome() {
 }
 
 /* ---------- الإعدادات ---------- */
-function option(v, label, sel) { return el('option', { value: v, selected: sel }, label); }
+const option = (v, label, sel) => el('option', { value: v, selected: sel }, label);
 function buildSettings() {
   const root = $('#settingsBody'); root.replaceChildren();
   const sec = (title, ...kids) => root.append(el('section', { class: 'card sec' }, el('h3', {}, title), ...kids));
   const field = (label, input, hint) => el('label', { class: 'field' }, el('span', {}, label), input, hint ? el('small', {}, hint) : '');
-  const bind = (input, key, num) => { input.addEventListener('change', () => { S[key] = input.type === 'checkbox' ? input.checked : num ? +input.value : input.value; Settings.save(S); if (key === 'titleFont' || key === 'bodyFont') fontPreview(); }); return input; };
+  const bind = (input, key, num) => { input.addEventListener('change', () => { S[key] = input.type === 'checkbox' ? input.checked : num ? +input.value : input.value; Settings.save(S); }); return input; };
+  const check = (label, key) => el('label', { class: 'check' }, bind(el('input', { type: 'checkbox', checked: S[key] }), key), ' ' + label);
 
-  // مفاتيح التحليل
   const ta = el('textarea', { rows: 4, dir: 'ltr', placeholder: 'AIza... (مفتاح في كل سطر)' }); ta.value = S.analysisKeys;
-  sec('🔑 مفاتيح التحليل والكتابة والبحث', field('مجموعة المفاتيح (تُستخدم بالتناوب)', bind(ta, 'analysisKeys'), 'تُحفظ على جهازك فقط داخل المتصفح.'));
+  sec('🔑 مفاتيح التحليل والتوليد (النص + الصور)', field('مجموعة المفاتيح (تُستخدم بالتناوب)', bind(ta, 'analysisKeys'), 'تُحفظ على جهازك فقط داخل المتصفح.'));
 
-  // مفاتيح الصوت
   const list = el('div', { class: 'vkeys' });
   const redraw = () => {
     list.replaceChildren();
@@ -85,7 +79,7 @@ function buildSettings() {
       k.addEventListener('change', () => { row.key = k.value.trim(); Settings.save(S); });
       const v = el('select', {}, VOICES.map(n => option(n, n, n === row.voice)));
       v.addEventListener('change', () => { row.voice = v.value; Settings.save(S); });
-      const d = el('button', { class: 'icon', onclick: () => { S.voiceKeys.splice(i, 1); if (!S.voiceKeys.length) S.voiceKeys.push({ key: '', voice: 'Kore' }); Settings.save(S); redraw(); } }, '✕');
+      const d = el('button', { class: 'icon', onclick: () => { S.voiceKeys.splice(i, 1); if (!S.voiceKeys.length) S.voiceKeys.push({ key: '', voice: 'Charon' }); Settings.save(S); redraw(); } }, '✕');
       list.append(el('div', { class: 'vrow' }, k, v, d));
     });
   };
@@ -94,69 +88,78 @@ function buildSettings() {
     el('button', { class: 'btn small ghost', onclick: () => { S.voiceKeys.push({ key: '', voice: VOICES[S.voiceKeys.length % VOICES.length] }); Settings.save(S); redraw(); } }, '＋ إضافة مفتاح وصوت'),
     el('small', {}, 'يُستخدم صوت أول مفتاح صالح، وعند نفاد حصته ينتقل للمفتاح التالي بصوته.'));
 
-  // النماذج
-  const am = el('select', {}, option(S.analysisModel, S.analysisModel, true)), tm = el('select', {}, option(S.ttsModel, S.ttsModel, true));
-  bind(am, 'analysisModel'); bind(tm, 'ttsModel');
+  const am = el('select', {}, option(S.analysisModel, S.analysisModel, true)), tm = el('select', {}, option(S.ttsModel, S.ttsModel, true)), im = el('select', {}, option(S.imageModel, S.imageModel, true));
+  bind(am, 'analysisModel'); bind(tm, 'ttsModel'); bind(im, 'imageModel');
   const status = el('div', { class: 'status' });
   const fetchBtn = el('button', { class: 'btn', onclick: async () => {
     const key = S.analysisKeys.split('\n').map(x => x.trim()).find(Boolean) || S.voiceKeys.find(v => v.key)?.key;
     if (!key) return toast('أضف مفتاحاً أولاً');
     status.textContent = '⏳ جاري الاتصال بـ Gemini…'; status.className = 'status busy';
     try {
-      const ms = await Gemini.listModels(key);
-      const gen = ms.filter(m => m.methods.includes('generateContent'));
-      const tts = gen.filter(m => /tts/i.test(m.name)), txt = gen.filter(m => /^gemini/.test(m.name) && !/tts|image|embedding|live|audio|robotics|computer/i.test(m.name));
-      am.replaceChildren(...txt.map(m => option(m.name, m.name, m.name === S.analysisModel)));
-      tm.replaceChildren(...tts.map(m => option(m.name, m.name, m.name === S.ttsModel)));
-      if (txt.length && !txt.find(m => m.name === S.analysisModel)) { S.analysisModel = txt.find(m => /flash/.test(m.name))?.name || txt[0].name; am.value = S.analysisModel; }
-      if (tts.length && !tts.find(m => m.name === S.ttsModel)) { S.ttsModel = tts[0].name; tm.value = S.ttsModel; }
+      const ms = await Gemini.listModels(key), gen = ms.filter(m => m.methods.includes('generateContent'));
+      const tts = gen.filter(m => /tts/i.test(m.name)), img = gen.filter(m => /image/i.test(m.name) && !/tts/i.test(m.name));
+      const txt = gen.filter(m => /^gemini/.test(m.name) && !/tts|image|embedding|live|audio|robotics|computer/i.test(m.name));
+      const fill = (sel, arr, key, prefer) => { sel.replaceChildren(...arr.map(m => option(m.name, m.name, m.name === S[key]))); if (arr.length && !arr.find(m => m.name === S[key])) { S[key] = (prefer && arr.find(m => prefer.test(m.name)) || arr[0]).name; sel.value = S[key]; } };
+      fill(am, txt, 'analysisModel', /2\.5-flash$/); fill(tm, tts, 'ttsModel'); fill(im, img, 'imageModel', /flash-image/);
       Settings.save(S);
-      status.textContent = `✅ تم الاتصال — ${txt.length} نموذج تحليل، ${tts.length} نموذج صوت`; status.className = 'status ok';
+      status.textContent = `✅ تم الاتصال — ${txt.length} نموذج تحليل، ${img.length} نموذج صور، ${tts.length} نموذج صوت` + (img.length ? '' : ' ⚠️ لا يوجد نموذج صور متاح لحسابك'); status.className = 'status ok';
     } catch (e) { status.textContent = '❌ ' + e.message; status.className = 'status err'; }
   } }, '🔄 استدعاء النماذج');
-  sec('🤖 النماذج', field('نموذج التحليل والكتابة', am), field('نموذج الصوت', tm), fetchBtn, status);
+  sec('🤖 النماذج', field('نموذج التحليل والكتابة', am), field('نموذج الصور', im), field('نموذج الصوت', tm), fetchBtn, status);
 
-  // الخطوط
-  const tf = el('select', {}, FONTS.map(f => option(f[0], f[0], f[0] === S.titleFont))), bf = el('select', {}, FONTS.map(f => option(f[0], f[0], f[0] === S.bodyFont)));
-  bind(tf, 'titleFont'); bind(bf, 'bodyFont');
-  const prev = el('div', { class: 'fontprev' }, el('div', { class: 'ft' }, 'عنوان الفيديو'), el('div', { class: 'fb' }, 'نص الشرح داخل البطاقة'));
-  function fontPreview() { prev.querySelector('.ft').style.fontFamily = `"${S.titleFont}"`; prev.querySelector('.fb').style.fontFamily = `"${S.bodyFont}"`; prev.querySelector('.ft').style.fontWeight = FONTS.find(f => f[0] === S.titleFont)[1]; }
-  fontPreview();
-  sec('🔤 الخطوط', field('خط العناوين', tf), field('خط النصوص', bf), prev);
+  const fs = el('select', {}, FONTS.map(f => option(f, f, f === S.bodyFont))), cc = el('input', { type: 'color', value: S.capColor });
+  const cp = el('select', {}, [['middle', 'وسط الشاشة'], ['bottom', 'أسفل الشاشة']].map(([v, n]) => option(v, n, v === S.capPos)));
+  const prev = el('div', { class: 'fontprev' }, el('span', { class: 'w' }, 'كلمة '), el('span', { class: 'w act' }, 'ملوّنة '), el('span', { class: 'w' }, 'هنا'));
+  const pv = () => { prev.style.fontFamily = `"${S.bodyFont}"`; prev.querySelector('.act').style.color = S.capColor; };
+  fs.addEventListener('change', pv); cc.addEventListener('input', () => { S.capColor = cc.value; pv(); });
+  bind(fs, 'bodyFont'); bind(cc, 'capColor'); bind(cp, 'capPos'); pv();
+  sec('🔤 الترجمة (كلمة بكلمة)', field('الخط', fs), field('لون الكلمة الحالية', cc), field('موضع الترجمة', cp), prev);
 
-  // المحتوى
   const lang = el('select', {}, LANGS.map(([c, n]) => option(c, n, c === S.lang))), reg = el('select', {}, REGIONS.map(([c, n]) => option(c, n, c === S.region)));
-  sec('🌍 المحتوى والترند',
+  const kk = el('select', {}, [[4, '4 لقطات (أوضح — موصى به)'], [6, '6 لقطات (أقل استهلاكاً للحصة)']].map(([v, n]) => option(v, n, +v === +S.shotsPerSheet)));
+  sec('🌍 القصة والترند',
     field('لغة المحتوى', bind(lang, 'lang')), field('بلد الجمهور (للترند)', bind(reg, 'region')),
-    field('المجال', bind(el('input', { value: S.niche }), 'niche'), 'يبحث Gemini عن الأكثر رواجاً داخل هذا المجال.'),
-    field('أسلوب الأداء الصوتي', bind(el('input', { dir: 'ltr', value: S.style }), 'style'), 'اكتبه بالإنجليزية للهجة والإيقاع.'),
-    field('عدد المشاهد', bind(el('input', { type: 'number', min: 4, max: 14, value: S.scenes }), 'scenes', true)),
-    field('المدة المستهدفة (ثانية)', bind(el('input', { type: 'number', min: 30, max: 120, value: S.targetSeconds }), 'targetSeconds', true)),
-    el('label', { class: 'check' }, bind(el('input', { type: 'checkbox', checked: S.useTrends }), 'useTrends'), ' البحث عن المواضيع الرائجة في Google'));
+    field('المجال / نوع القصص', bind(el('input', { value: S.niche }), 'niche'), 'يبحث Gemini عن الأكثر رواجاً داخل هذا المجال.'),
+    field('أسلوب أداء الراوي', bind(el('input', { dir: 'ltr', value: S.style }), 'style'), 'بالإنجليزية.'),
+    field('مدة الفيديو المستهدفة (ثانية)', bind(el('input', { type: 'number', min: 30, max: 240, value: S.targetSeconds }), 'targetSeconds', true)),
+    field('عدد اللقطات في كل لوحة', bind(kk, 'shotsPerSheet', true)),
+    check('البحث عن القصص الرائجة في Google', 'useTrends'));
 
-  // التسريع
+  const sz = el('select', {}, [['auto', 'تلقائي'], ['1K', '1K'], ['2K', '2K (أوضح، إن دعمه النموذج)'], ['4K', '4K']].map(([v, n]) => option(v, n, v === S.imageSize)));
+  sec('🖼️ الصور',
+    field('دقة اللوحة', bind(sz, 'imageSize'), 'كلما زادت قلّت ضبابية اللقطات المقصوصة.'),
+    check('لوحة تعريف الشخصيات أولاً (لثبات الشكل)', 'castSheet'),
+    check('تحسين حدّة اللقطات بعد القص', 'enhance'),
+    check('مراجعة اللوحات قبل التجميع (إعادة توليد لوحة)', 'review'),
+    field('طلبات الصور المتوازية', bind(el('input', { type: 'number', min: 1, max: 4, value: S.imgConcurrency }), 'imgConcurrency', true)));
+
+  const mstat = el('div', { class: 'status' }), mf = el('input', { type: 'file', accept: 'audio/*' });
+  DB.get('assets', 'music').then(m => { mstat.textContent = m ? '🎵 الحالية: ' + m.name : 'لا توجد موسيقى'; });
+  mf.addEventListener('change', async () => { const f = mf.files[0]; if (!f) return; await DB.put('assets', { id: 'music', name: f.name, blob: f }); mstat.textContent = '🎵 الحالية: ' + f.name; toast('حُفظت الموسيقى'); });
+  sec('🎵 موسيقى خلفية (اختيارية)', field('ملف صوتي', mf), mstat, el('button', { class: 'btn small ghost', onclick: async () => { await DB.del('assets', 'music'); mstat.textContent = 'لا توجد موسيقى'; } }, 'حذف الموسيقى'));
+
   const q = el('select', {}, [['480', '480p — الأسرع'], ['720', '720p — متوازن'], ['1080', '1080p — أعلى جودة']].map(([v, n]) => option(v, n, v === S.quality)));
   const fps = el('select', {}, [['24', '24 إطار'], ['30', '30 إطار']].map(([v, n]) => option(v, n, +v === +S.fps)));
   const enc = el('select', {}, [['fast', 'سريع (WebCodecs → MP4) مع رجوع تلقائي'], ['realtime', 'تسجيل حي (بطيء ومتوافق)']].map(([v, n]) => option(v, n, v === S.encoder)));
   sec('⚡ التسريع والتصدير',
     field('طريقة الترميز', bind(enc, 'encoder')), field('الدقة', bind(q, 'quality')), field('الإطارات', bind(fps, 'fps', true)),
-    field('طلبات الصوت المتوازية', bind(el('input', { type: 'number', min: 1, max: 6, value: S.concurrency }), 'concurrency', true), 'ارفعها إن كانت حصتك تسمح؛ تخفضها إن ظهر حد الدقيقة.'),
-    el('label', { class: 'check' }, bind(el('input', { type: 'checkbox', checked: S.autoDownload }), 'autoDownload'), ' تنزيل الفيديو تلقائياً عند الانتهاء'),
-    el('label', { class: 'check' }, bind(el('input', { type: 'checkbox', checked: S.autoResume }), 'autoResume'), ' استكمال المشروع غير المكتمل تلقائياً عند فتح التطبيق في يوم جديد'));
+    field('طلبات الصوت المتوازية', bind(el('input', { type: 'number', min: 1, max: 6, value: S.concurrency }), 'concurrency', true)),
+    check('تنزيل الفيديو تلقائياً عند الانتهاء', 'autoDownload'),
+    check('استكمال المشروع غير المكتمل تلقائياً عند فتح التطبيق في يوم جديد', 'autoResume'));
 }
 
 /* ---------- شاشة التقدم ---------- */
 const STEPS = [
-  ['trend', '🔎', 'البحث عن المواضيع الرائجة'], ['script', '✍️', 'كتابة السيناريو والمشاهد'], ['voice', '🎙️', 'توليد الصوت'],
-  ['icons', '🧩', 'تحميل الأيقونات'], ['render', '🎞️', 'تجميع وتسجيل الفيديو'], ['save', '💾', 'الحفظ والتنزيل'],
+  ['trend', '🔎', 'البحث عن القصص الرائجة'], ['script', '✍️', 'كتابة القصة ودليل الشخصيات'], ['cast', '🧑‍🎨', 'تصميم الشخصيات'],
+  ['sheets', '🖼️', 'رسم لوحات اللقطات'], ['voice', '🎙️', 'توليد الصوت'], ['render', '🎞️', 'قص اللقطات والتجميع'], ['save', '💾', 'الحفظ والتنزيل'],
 ];
 const ui = {
   init(project) {
     const ol = $('#steps'); ol.replaceChildren();
     STEPS.forEach(([id, ic, name]) => ol.append(el('li', { id: 'st-' + id, class: 'step' }, el('span', { class: 'sic' }, ic), el('span', { class: 'sname' }, name), el('span', { class: 'sstate' }), el('div', { class: 'sbar' }, el('i')))));
     $('#log').replaceChildren(); $('#beacon').className = 'beacon'; $('#beaconText').textContent = 'جاهز';
-    $('#pTitle').textContent = project.topic || 'فيديو جديد'; $('#pausedBox').hidden = true; $('#stopBtn').hidden = false; $('#previewWrap').hidden = true; $('#doneBox').hidden = true;
-    $('#sceneChips').replaceChildren();
+    $('#pTitle').textContent = project.topic || 'حكاية جديدة'; $('#pausedBox').hidden = true; $('#stopBtn').hidden = false; $('#previewWrap').hidden = true; $('#doneBox').hidden = true; $('#reviewBox').hidden = true;
+    $('#sheetThumbs').replaceChildren();
   },
   step(id, state, detail, pct) {
     const li = $('#st-' + id); if (!li) return; li.className = 'step ' + state;
@@ -165,9 +168,9 @@ const ui = {
   },
   beacon(on, text) { $('#beacon').className = 'beacon' + (on ? ' on' : ''); $('#beaconText').textContent = text; },
   log(msg) { const l = $('#log'); l.prepend(el('div', {}, el('time', {}, new Date().toLocaleTimeString('ar', { hour: '2-digit', minute: '2-digit', second: '2-digit' })), ' ' + msg)); },
-  chips(project) {
-    const c = $('#sceneChips'); c.replaceChildren();
-    (project.scenes || []).forEach((s, i) => c.append(el('span', { class: 'chip' + (s.audio ? ' ok' : ''), title: s.title }, String(i + 1))));
+  thumbs(project) {
+    const c = $('#sheetThumbs'); c.replaceChildren();
+    (project.sheets || []).forEach((b, i) => { if (b) c.append(el('img', { src: URL.createObjectURL(b), alt: 'لوحة ' + (i + 1) })); });
   },
 };
 
@@ -178,123 +181,195 @@ function pools() {
     voice: new Gemini.Pool(S.voiceKeys.filter(v => v.key).map(v => ({ key: v.key.trim(), voice: v.voice }))),
   };
 }
-const save = p => { p.updated = Date.now(); return DB.put('projects', p); };
 
 async function start(project) {
   if (running) return toast('هناك فيديو قيد الإنشاء الآن');
   const demo = project?.demo;
   if (!demo && !S.analysisKeys.trim() && !S.voiceKeys.some(v => v.key)) { toast('أضف مفاتيح Gemini في الإعدادات أولاً'); show('settings'); return; }
-  project = project || { id: uid(), created: Date.now(), updated: Date.now(), status: 'running', topic: '', scenes: null, trendText: '' };
+  project = project || { id: uid(), created: Date.now(), updated: Date.now(), status: 'running', topic: '', shots: null, trendText: '' };
   project.status = 'running'; project.reason = '';
+  const K = project.K = project.K || (demo ? 4 : (+S.shotsPerSheet === 6 ? 6 : 4)), L = Sheets.layout(K);
   const ctrl = new AbortController(); running = { ctrl, project };
   show('progress'); ui.init(project);
-  const lock = await wakeLock();
-  const log = ui.log;
+  const lock = await wakeLock(), log = ui.log;
   try {
     const P = pools();
     // 1) الترند
-    if (!project.scenes && S.useTrends && !project.trendText && !demo) {
-      ui.step('trend', 'active'); ui.beacon(true, `يتصل بـ ${S.analysisModel} مع بحث Google…`); log('🔎 أبحث عن المواضيع الأكثر رواجاً…');
+    if (!project.shots && S.useTrends && !project.trendText && !demo) {
+      ui.step('trend', 'active'); ui.beacon(true, `يتصل بـ ${S.analysisModel} مع بحث Google…`); log('🔎 أبحث عن القصص الرائجة…');
       const past = (await DB.all('videos')).map(v => v.topic);
-      try {
-        project.trendText = await Gemini.trends(P.analysis, S, { signal: ctrl.signal, log, avoid: past });
-        ui.step('trend', 'done'); log('✅ وجدت المواضيع الرائجة');
-      } catch (e) {
+      try { project.trendText = await Gemini.trends(P.analysis, S, { signal: ctrl.signal, log, avoid: past }); ui.step('trend', 'done'); log('✅ وجدت الأفكار الرائجة'); }
+      catch (e) {
         if (ctrl.signal.aborted || !(e instanceof Gemini.QuotaError)) throw e;
-        project.trendText = ' '; ui.step('trend', 'skip', 'تخطّيته'); log('↷ البحث غير متاح بحصتك الآن (جرّب نموذج gemini-2.5-flash)، أكمل بدونه');
+        project.trendText = ' '; ui.step('trend', 'skip', 'تخطّيته'); log('↷ البحث غير متاح بحصتك الآن (جرّب gemini-2.5-flash)، أكمل بدونه');
         P.analysis.items.forEach(x => { x.dead = 0; });
       }
       await save(project);
     } else ui.step('trend', 'skip', project.trendText ? 'محفوظ' : '');
 
-    // 2) السيناريو
-    if (!project.scenes) {
-      ui.step('script', 'active'); ui.beacon(true, `${S.analysisModel} يكتب السيناريو…`); log('✍️ أكتب السيناريو…');
-      const r = demo ? { topic: DEMO.topic, scenes: Gemini.normalize(DEMO).scenes } : await Gemini.script(P.analysis, S, project.trendText, { signal: ctrl.signal, log });
-      project.topic = r.topic; project.scenes = r.scenes; await save(project); $('#pTitle').textContent = project.topic;
-      ui.step('script', 'done', `${project.scenes.length} مشاهد`); log(`✅ السيناريو جاهز: ${project.topic}`);
-    } else { ui.step('script', 'skip', 'محفوظ'); $('#pTitle').textContent = project.topic; }
-    ui.chips(project);
+    // 2) القصة
+    if (!project.shots) {
+      ui.step('script', 'active'); ui.beacon(true, `${S.analysisModel} يكتب القصة…`); log('✍️ أكتب القصة وأصمّم اللقطات…');
+      const r = demo ? Gemini.normalize(DEMO, 4) : await Gemini.script(P.analysis, S, project.trendText, { signal: ctrl.signal, log });
+      Object.assign(project, { topic: r.topic, style: r.style, characters: r.characters, shots: r.shots, sheets: [], audio: [], castB64: null, castDone: false });
+      await save(project); $('#pTitle').textContent = project.topic;
+      ui.step('script', 'done', `${r.shots.length} لقطة`); log(`✅ القصة جاهزة: ${project.topic} — ${r.shots.length} لقطة، ${r.shots.length / K} لوحات`);
+    } else { ui.step('script', 'skip', 'محفوظة'); $('#pTitle').textContent = project.topic; }
+    const nG = project.shots.length / K; project.sheets = project.sheets || []; project.audio = project.audio || [];
 
-    // 3) الصوت
-    const todo = project.scenes.map((s, i) => i).filter(i => !project.scenes[i].audio);
-    ui.step('voice', 'active', `${project.scenes.length - todo.length}/${project.scenes.length}`, (project.scenes.length - todo.length) / project.scenes.length);
-    if (todo.length) {
-      ui.beacon(true, demo ? 'وضع تجريبي: صوت اصطناعي' : `${S.ttsModel} يولّد الصوت…`);
-      let quota = null, queue = [...todo], doneN = project.scenes.length - todo.length;
+    // 3) لوحة الشخصيات
+    if (S.castSheet && !demo && project.characters?.length && !project.castB64 && !project.castDone) {
+      ui.step('cast', 'active'); ui.beacon(true, `${S.imageModel} يرسم الشخصيات…`); log('🧑‍🎨 أصمّم لوحة الشخصيات…');
+      try {
+        const r = await Gemini.image(P.analysis, S, Gemini.castPrompt(project), { aspect: '16:9', signal: ctrl.signal, log, label: 'الشخصيات' });
+        project.castB64 = r.b64; await save(project); ui.step('cast', 'done'); log('✅ لوحة الشخصيات جاهزة');
+      } catch (e) {
+        if (ctrl.signal.aborted || e instanceof Gemini.QuotaError) throw e;
+        project.castDone = true; ui.step('cast', 'skip', 'تخطّيتها'); log('↷ تعذّر رسم لوحة الشخصيات: ' + e.message);
+      }
+    } else ui.step('cast', 'skip', project.castB64 ? 'محفوظة' : '');
+
+    // 4+5) اللوحات والصوت بالتوازي
+    const genSheet = async g => {
+      if (demo) return demoSheet(g, K);
+      const r = await Gemini.image(P.analysis, S, Gemini.sheetPrompt(project, S, g, K), { refs: project.castB64 ? [project.castB64] : [], aspect: L.aspect, signal: ctrl.signal, log, label: `اللوحة ${g + 1}` });
+      return b64ToBlob(r.b64, r.mime);
+    };
+    const fails = { sheets: null, voice: null };
+    const runQueue = async (name, queue, conc, fn) => {
+      let stop = false;
       const worker = async () => {
-        while (queue.length && !quota && !ctrl.signal.aborted) {
-          const i = queue.shift(), sc = project.scenes[i];
-          log(`🎙️ المشهد ${i + 1}…`);
-          try {
-            const r = demo ? synthSpeech(sc.narration) : await Gemini.tts(P.voice, S, sc.narration, { signal: ctrl.signal, log, label: `المشهد ${i + 1}` });
-            sc.audio = { pcm: r.pcm.buffer.slice(r.pcm.byteOffset, r.pcm.byteOffset + r.pcm.byteLength), rate: r.rate };
-            await save(project); doneN++; ui.step('voice', 'active', `${doneN}/${project.scenes.length}`, doneN / project.scenes.length); ui.chips(project);
-          } catch (e) { if (e instanceof Gemini.QuotaError) quota = e; else if (ctrl.signal.aborted) return; else throw e; }
+        while (queue.length && !stop && !ctrl.signal.aborted) {
+          const g = queue.shift();
+          try { await fn(g); }
+          catch (e) { if (ctrl.signal.aborted) return; if (e instanceof Gemini.QuotaError) { stop = true; fails[name] = e; } else throw e; }
         }
       };
-      await Promise.all(Array.from({ length: demo ? 2 : Math.max(1, S.concurrency) }, worker));
-      if (ctrl.signal.aborted) throw new Error('aborted');
-      if (quota) return pause(project, 'نفدت الحصة المجانية اليوم — سيُكمل تلقائياً عند توفرها');
+      await Promise.all(Array.from({ length: Math.max(1, conc) }, worker));
+    };
+    const sheetTodo = [...Array(nG).keys()].filter(g => !project.sheets[g]), voiceTodo = [...Array(nG).keys()].filter(g => !project.audio[g]);
+    const prog = id => () => { const n = (id === 'sheets' ? project.sheets : project.audio).filter(Boolean).length; ui.step(id, n === nG ? 'done' : 'active', `${n}/${nG}`, n / nG); };
+    if (sheetTodo.length) { ui.step('sheets', 'active', `${nG - sheetTodo.length}/${nG}`, (nG - sheetTodo.length) / nG); log(`🖼️ أرسم ${sheetTodo.length} لوحة…`); } else ui.step('sheets', 'done', null, 1);
+    if (voiceTodo.length) { ui.step('voice', 'active', `${nG - voiceTodo.length}/${nG}`, (nG - voiceTodo.length) / nG); } else ui.step('voice', 'done', null, 1);
+    ui.beacon(true, demo ? 'وضع تجريبي: لوحات وصوت اصطناعي' : `${S.imageModel} يرسم و${S.ttsModel} ينطق…`); ui.thumbs(project);
+    await Promise.all([
+      runQueue('sheets', sheetTodo, demo ? 3 : S.imgConcurrency, async g => {
+        log(`🖼️ اللوحة ${g + 1}…`); project.sheets[g] = await genSheet(g); await save(project); prog('sheets')(); ui.thumbs(project);
+      }),
+      runQueue('voice', voiceTodo, demo ? 3 : S.concurrency, async g => {
+        const txt = project.shots.slice(g * K, g * K + K).map(s => s.speech || s.narration).join(' ');
+        log(`🎙️ صوت المجموعة ${g + 1}…`);
+        const r = demo ? synthSpeech(txt) : await Gemini.tts(P.voice, S, txt, { signal: ctrl.signal, log, label: `المجموعة ${g + 1}` });
+        project.audio[g] = { pcm: r.pcm.buffer.slice(r.pcm.byteOffset, r.pcm.byteOffset + r.pcm.byteLength), rate: r.rate }; await save(project); prog('voice')();
+      }),
+    ]);
+    if (ctrl.signal.aborted) throw new Error('aborted');
+    const missS = [...Array(nG).keys()].some(g => !project.sheets[g]), missV = [...Array(nG).keys()].some(g => !project.audio[g]);
+    if (missS || missV) {
+      const why = [];
+      if (missS) why.push(P.analysis.lastZero ? `نموذج الصور ${S.imageModel} غير متاح في حصتك المجانية (الحد صفر) — غيّر النموذج أو فعّل الفوترة` : 'نفدت حصة الصور اليوم');
+      if (missV) why.push(P.voice.lastZero ? `نموذج الصوت ${S.ttsModel} غير متاح في حصتك (الحد صفر)` : 'نفدت حصة الصوت اليوم');
+      return pause(project, why.join(' + ') + ' — يُكمل عند توفر الحصة');
     }
-    ui.step('voice', 'done', null, 1);
 
-    // 4) الأيقونات
-    ui.step('icons', 'active'); ui.beacon(true, 'أحمّل الأيقونات…');
-    await Scenes.preloadIcons(project.scenes); ui.step('icons', 'done');
+    // مراجعة اللوحات (اختيارية)
+    if (S.review && !demo && !project.reviewed) {
+      ui.beacon(false, 'راجع اللوحات ثم اضغط متابعة');
+      await new Promise((res, rej) => {
+        const box = $('#reviewBox'), grid = $('#reviewGrid'); box.hidden = false; $('#stopBtn').hidden = false;
+        const draw = () => {
+          grid.replaceChildren();
+          project.sheets.forEach((b, g) => {
+            const img = el('img', { src: URL.createObjectURL(b) });
+            const btn = el('button', { class: 'btn small ghost', onclick: async () => {
+              btn.disabled = true; btn.textContent = '⏳ …';
+              try { project.sheets[g] = await genSheet(g); await save(project); } catch (e) { toast('فشلت الإعادة: ' + e.message); }
+              draw();
+            } }, '🔄 إعادة');
+            grid.append(el('div', { class: 'rv' }, img, btn));
+          });
+        };
+        draw(); $('#reviewGo').onclick = () => { box.hidden = true; res(); };
+        ctrl.signal.addEventListener('abort', () => rej(new Error('aborted')), { once: true });
+      });
+      project.reviewed = true; await save(project);
+    }
 
-    // 5) التجميع
-    ui.step('render', 'active', '', 0); ui.beacon(true, 'أجمّع الفيديو…'); log('🎞️ أبدأ التجميع…');
-    $('#previewWrap').hidden = false;
-    const canvas = $('#previewCanvas');
+    // 6) القص والتجميع
+    ui.step('render', 'active', 'أقصّ اللقطات', 0); ui.beacon(true, 'أقصّ اللقطات وأجهّزها…'); log('✂️ أقصّ اللقطات من اللوحات…');
+    for (let g = 0; g < nG; g++) {
+      const { panels, auto } = await Sheets.crop(project.sheets[g], L.cols, L.rows, S.enhance);
+      if (!auto) log(`⚠️ اللوحة ${g + 1}: لم أجد الفواصل بوضوح، قصصتها بشبكة تقديرية`);
+      panels.forEach((c, i) => { project.shots[g * K + i]._panel = c; });
+      ui.step('render', 'active', 'قص ' + (g + 1) + '/' + nG, (g + 1) / nG * 0.1);
+    }
+    const mus = await DB.get('assets', 'music'); const music = mus ? await mus.blob.arrayBuffer() : null;
+    ui.beacon(true, 'أجمّع الفيديو…'); log('🎞️ أبدأ التجميع…'); $('#previewWrap').hidden = false;
     const out = await Recorder.render({
-      scenes: project.scenes, S, fonts: fontsCfg(), canvas, signal: ctrl.signal,
-      onProgress: p => ui.step('render', 'active', Math.round(p * 100) + '%', p),
+      project, K, S, fonts: fontsCfg(), canvas: $('#previewCanvas'), music, signal: ctrl.signal,
+      onProgress: p => ui.step('render', 'active', Math.round(p * 100) + '%', 0.1 + p * 0.9),
       onMode: m => log(m === 'fast' ? '⚡ ترميز سريع (WebCodecs)' : m === 'fallback' ? '↩️ تعذر الترميز السريع، أنتقل للتسجيل الحي' : '🔴 تسجيل حي (يعمل بسرعة الفيديو)'),
     });
     ui.step('render', 'done', null, 1);
 
-    // 6) الحفظ
+    // 7) الحفظ
     ui.step('save', 'active'); ui.beacon(true, 'أحفظ الفيديو…');
     const v = { id: project.id, topic: project.topic, created: Date.now(), blob: out.blob, ext: out.ext, seconds: out.total };
-    await DB.put('videos', v); project.status = 'done'; project.scenes.forEach(s => delete s._pcmF); await DB.del('projects', project.id);
+    await DB.put('videos', v); project.status = 'done'; await DB.del('projects', project.id);
     const url = URL.createObjectURL(out.blob);
     if (S.autoDownload) { const a = el('a', { href: url, download: `${v.topic}.${v.ext}` }); document.body.append(a); a.click(); a.remove(); }
     ui.step('save', 'done'); ui.beacon(false, 'اكتمل'); log('🎉 الفيديو جاهز');
-    $('#stopBtn').hidden = true; $('#doneBox').hidden = false;
-    $('#doneVideo').src = url; $('#doneDl').href = url; $('#doneDl').download = `${v.topic}.${v.ext}`;
+    $('#stopBtn').hidden = true; $('#doneBox').hidden = false; $('#doneVideo').src = url; $('#doneDl').href = url; $('#doneDl').download = `${v.topic}.${v.ext}`;
   } catch (e) {
     if (ctrl.signal.aborted || e.message === 'aborted') await pause(project, 'أوقفته يدوياً');
-    else if (e instanceof Gemini.QuotaError) await pause(project, 'نفدت الحصة المجانية اليوم — سيُكمل عند توفرها');
-    else { console.error(e); log('❌ ' + e.message); ui.beacon(false, 'توقف بخطأ'); await pause(project, 'خطأ: ' + e.message, true); }
+    else if (e instanceof Gemini.QuotaError) await pause(project, e.zero ? `النموذج غير متاح في حصتك المجانية (الحد صفر): ${e.detail.slice(0, 80)}` : 'نفدت الحصة اليوم — يُكمل عند توفرها');
+    else { console.error(e); log('❌ ' + e.message); ui.beacon(false, 'توقف بخطأ'); await pause(project, 'خطأ: ' + e.message); }
   } finally { try { lock?.release(); } catch {} running = null; }
 }
 
-async function pause(project, reason, isErr) {
+async function pause(project, reason) {
   project.status = 'paused'; project.reason = reason; project.pausedDay = new Date().toDateString(); await save(project);
   ui.beacon(false, 'متوقف — المشروع محفوظ'); ui.log('💾 ' + reason + ' — حفظت ما أُنجز');
-  document.querySelector('.step.active')?.classList.replace('active', 'error');
-  $('#stopBtn').hidden = true; $('#pausedBox').hidden = false; $('#pausedMsg').textContent = '💾 ' + reason + '. تم حفظ ما أُنجز في «مشروع غير مكتمل».';
+  document.querySelectorAll('.step.active').forEach(x => x.classList.replace('active', 'error'));
+  $('#reviewBox').hidden = true; $('#stopBtn').hidden = true; $('#pausedBox').hidden = false; $('#pausedMsg').textContent = '💾 ' + reason + '. تم حفظ ما أُنجز في «مشروع غير مكتمل».';
 }
 
-/* ---------- وضع تجريبي (بدون مفاتيح) ---------- */
+/* ---------- وضع تجريبي (لوحات وصوت اصطناعي) ---------- */
 const DEMO = {
-  topic: 'محتوى كامل بالـ AI في 60 ثانية',
-  scenes: [
-    { kicker: 'في 60 ثانية بس هوريك', title: 'محتوى كامل بالـ AI', titleColor: 'red', pose: 'pointUp', narration: 'هوريك إزاي تعمل محتوى كامل بالذكاء الاصطناعي في ستين ثانية بس', card: { header: 'خطة المحتوى بالـ AI', layout: 'stat', stat: { value: '60', unit: 'ثانية', fill: 0.85 }, footer: 'خطة المحتوى بالـ AI', items: [] } },
-    { kicker: 'من الفكرة للنشر', title: 'وبلاش', titleColor: 'black', pose: 'shrug', narration: 'من الفكرة للصوت للفيديو للنشر كله بدون ما تدفع جنيه', card: { header: 'من الفكرة لحد النشر', layout: 'tiles', items: [{ label: 'الفكرة', emoji: '💡', cue: 'الفكرة' }, { label: 'الصوت', emoji: '🎙️', cue: 'للصوت' }, { label: 'الفيديو', emoji: '🎬', cue: 'للفيديو' }] } },
-    { kicker: 'أول حاجة السكريبت', title: '3 أدوات AI', titleColor: 'red', pose: 'pointRight', narration: 'أول حاجة السكريبت وعندك تلات أدوات جيميني وشات جي بي تي وكلود', card: { header: 'أدوات كتابة السكريبت', layout: 'tiles', items: [{ label: 'Gemini', emoji: '✨', cue: 'جيميني' }, { label: 'ChatGPT', emoji: '🤖', cue: 'شات' }, { label: 'Claude', emoji: '🧠', cue: 'كلود' }] } },
-    { kicker: 'هيسألك عن فكرتك ويجهزلك', title: 'سكريبت كامل', titleColor: 'red', pose: 'pointUp', narration: 'هيسألك عن فكرتك ويجهزلك سكريبت كامل فيه الخطاف والمحتوى والدعوة للتفاعل', card: { header: 'السكريبت الجاهز', layout: 'checklist', items: [{ label: 'Hook', emoji: '🪝', cue: 'الخطاف' }, { label: 'Content', emoji: '📝', cue: 'والمحتوى' }, { label: 'Call to Action', emoji: '📣', cue: 'للتفاعل' }] } },
-    { kicker: 'تاني حاجة الفويس أوفر', title: 'اختيارين مجانيين', titleColor: 'red', pose: 'present', narration: 'تاني حاجة الفويس أوفر وعندك اختيارين مجانيين جوجل إيه آي ستوديو وإليفن لابس', card: { header: 'أدوات الفويس أوفر', layout: 'progress', items: [{ label: 'Google AI Studio', emoji: '🔷', cue: 'جوجل' }, { label: 'ElevenLabs', emoji: '⏸️', cue: 'إليفن' }] } },
-    { kicker: 'تابعني عشان تكمل', title: 'اتابع الصفحة', titleColor: 'black', pose: 'pointLeft', narration: 'لو الفيديو عجبك اتابع الصفحة وسيب كومنت وهجيبلك الباقي', card: { header: 'الخطوة الجاية', layout: 'bullets', items: [{ label: 'تابع الصفحة', emoji: '➕' }, { label: 'اكتب كومنت', emoji: '💬' }, { label: 'شارك الفيديو', emoji: '🔁' }] } },
+  topic: 'الملك والطبيب الحكيم', style: 'demo', characters: [],
+  shots: [
+    { narration: 'يُحكى أن ملكا أحب الطعام حتى ازداد وزنه بشدة', image: 'close-up king eating', camera: 'zoomIn', transition: 'cut' },
+    { narration: 'فجمع الأطباء ووعدهم بالذهب والكنوز إن أعادوا إليه صحته', image: 'wide hall', camera: 'panLeft', transition: 'fade' },
+    { narration: 'لكن كل طبيب قال إن السبب هو كثرة الأكل وقلة الحركة', image: 'doctor', camera: 'zoomOut', transition: 'fade' },
+    { narration: 'فغضب الملك وطردهم جميعا من القصر وهو يصرخ', image: 'angry', camera: 'shake', transition: 'push' },
+    { narration: 'وفي يوم وصل إلى المدينة طبيب حكيم مشهور بحسن تدبيره', image: 'city', camera: 'panRight', transition: 'fade' },
+    { narration: 'تأمل وجه الملك وجسده ثم قال له بهدوء كلمة واحدة', image: 'wise', camera: 'zoomIn', transition: 'fade' },
+    { narration: 'ارتعب الملك وسأله ماذا ترى فقال الحكيم أخشى على أجلك', image: 'fear', camera: 'panUp', transition: 'cut' },
+    { narration: 'ومن يومها غيّر الملك طعامه وتحرك كل يوم وعاد قويا', image: 'happy', camera: 'zoomOut', transition: 'fade' },
   ],
 };
+const DEMO_VIS = [['👑', '#8e2a2a', '#f2c14e'], ['🏰', '#2a4a6e', '#e8c97a'], ['🧑‍⚕️', '#2f6b55', '#d9e5b0'], ['😡', '#7a1f1f', '#e0702f'], ['🌆', '#5a3d7a', '#f0b27a'], ['🧓', '#3a5a2a', '#cfe0a0'], ['😨', '#233a5a', '#9ac4e8'], ['💪', '#a0522d', '#ffe08a']];
+function demoSheet(g, K) {
+  const L = Sheets.layout(K), W = K === 6 ? 960 : 720, H = K === 6 ? 1200 : 1280, gt = 26;
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+  x.fillStyle = '#FF00FF'; x.fillRect(0, 0, W, H);
+  const cw = (W - gt * (L.cols + 1)) / L.cols, ch = (H - gt * (L.rows + 1)) / L.rows;
+  for (let i = 0; i < K; i++) {
+    const [emo, c1, c2] = DEMO_VIS[(g * K + i) % DEMO_VIS.length], px = gt + (i % L.cols) * (cw + gt), py = gt + Math.floor(i / L.cols) * (ch + gt);
+    const gr = x.createLinearGradient(0, py, 0, py + ch); gr.addColorStop(0, c1); gr.addColorStop(1, c2);
+    x.fillStyle = gr; x.fillRect(px, py, cw, ch);
+    x.fillStyle = 'rgba(0,0,0,.25)'; x.fillRect(px, py + ch * 0.72, cw, ch * 0.28);
+    for (let s = 0; s < 14; s++) { x.fillStyle = 'rgba(255,255,255,.35)'; x.beginPath(); x.arc(px + ((s * 97) % cw), py + ((s * 53) % (ch * 0.5)), 3 + s % 4, 0, 7); x.fill(); }
+    x.font = `${Math.round(cw * 0.55)}px "Noto Color Emoji","Apple Color Emoji",sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#000';
+    x.fillText(emo, px + cw / 2, py + ch * 0.46);
+  }
+  return new Promise(r => c.toBlob(r, 'image/png'));
+}
 function synthSpeech(text) {
   const rate = 24000, words = text.split(/\s+/).length, dur = Math.max(2.5, words * 0.36), n = Math.floor(rate * dur), pcm = new Float32Array(n);
-  let seed = text.length * 7919;
-  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  let seed = text.length * 7919; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const segs = []; let t = 0.05; while (t < dur - 0.1) { const w = 0.14 + rnd() * 0.25; segs.push([t, t + w]); t += w + 0.02 + (rnd() < 0.15 ? 0.2 : 0); }
-  segs.forEach(([a, b]) => { const f0 = 110 + rnd() * 70; for (let i = Math.floor(a * rate); i < Math.min(n, Math.floor(b * rate)); i++) { const x = (i / rate - a) / (b - a), env = Math.sin(Math.PI * x) ** 0.7; const ph = 2 * Math.PI * f0 * i / rate; pcm[i] = env * 0.35 * (Math.sin(ph) + 0.5 * Math.sin(2 * ph) + 0.25 * Math.sin(3 * ph)) / 1.75; } });
+  segs.forEach(([a, b]) => { const f0 = 110 + rnd() * 70; for (let i = Math.floor(a * rate); i < Math.min(n, Math.floor(b * rate)); i++) { const xx = (i / rate - a) / (b - a), env = Math.sin(Math.PI * xx) ** 0.7, ph = 2 * Math.PI * f0 * i / rate; pcm[i] = env * 0.35 * (Math.sin(ph) + 0.5 * Math.sin(2 * ph) + 0.25 * Math.sin(3 * ph)) / 1.75; } });
   return { pcm, rate };
 }
 
@@ -304,16 +379,15 @@ async function init() {
   $('#btnSettings').onclick = () => { buildSettings(); show('settings'); };
   $('#backFromSettings').onclick = () => { show('home'); renderHome(); };
   $('#newVideo').onclick = () => start(null);
-  $('#demoBtn').onclick = () => start({ id: uid(), created: Date.now(), updated: Date.now(), status: 'running', topic: '', scenes: null, demo: true });
+  $('#demoBtn').onclick = () => start({ id: uid(), created: Date.now(), updated: Date.now(), status: 'running', topic: '', shots: null, demo: true });
   $('#stopBtn').onclick = () => running?.ctrl.abort();
   $('#backHome').onclick = () => { show('home'); renderHome(); };
   $('#doneBack').onclick = () => { show('home'); renderHome(); };
   const projects = await renderHome(); show('home');
-  // استكمال تلقائي في يوم جديد
   const p = projects.find(x => x.status === 'paused' && !x.demo && x.pausedDay !== new Date().toDateString());
   if (p && S.autoResume) { toast('يوم جديد — أستكمل المشروع غير المكتمل'); setTimeout(() => start(p), 1200); }
   else if (projects.length) toast('لديك مشروع غير مكتمل جاهز للاستكمال');
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 window.addEventListener('DOMContentLoaded', init);
-window.__vf = { start, DEMO, synthSpeech, fontsCfg, get S() { return S; }, set S(v) { S = v; } };
+window.__vf = { start, DEMO, synthSpeech, demoSheet, fontsCfg, get S() { return S; }, set S(v) { S = v; } };
