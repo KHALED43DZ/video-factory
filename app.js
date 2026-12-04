@@ -1,5 +1,5 @@
 /* منطق التطبيق 2.0: حكايات مصوّرة بلوحات لقطات متعددة */
-const VERSION = '2.1.0';
+const VERSION = '2.2.0';
 const $ = s => document.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => {
   const e = document.createElement(tag);
@@ -36,6 +36,16 @@ const STYLES = [
   ['لهجة شامية', 'Levantine Arabic dialect, warm storyteller, medium pace'],
   ['لهجة مغاربية (تجريبية)', 'Maghrebi Arabic dialect, warm storyteller, medium pace'],
 ];
+// نماذج الصور المعروفة (تُدمج دائماً مع ما يرجعه الاستدعاء) — السعر التقريبي لكل صورة
+const IMG_LABEL = {
+  'gemini-3.1-flash-lite-image': 'Nano Banana 2 Lite — الأرخص ≈ $0.034',
+  'gemini-2.5-flash-image': 'Nano Banana — ≈ $0.039',
+  'gemini-3.1-flash-image': 'Nano Banana 2 — ≈ $0.067',
+  'gemini-3-pro-image': 'Nano Banana Pro — الأعلى جودة ≈ $0.134',
+  'gemini-nano-banana-2.1': 'Nano Banana 2.1 — الأحدث',
+};
+const KNOWN_IMAGE = Object.keys(IMG_LABEL);
+const imgNames = arr => [...new Set([...(arr || []), ...KNOWN_IMAGE])];
 const keysOf = t => String(t || '').split(/[\s,;]+/).map(x => x.trim()).filter(x => x.length >= 20);
 const voiceName = n => { const v = VOICE_INFO.find(x => x[0] === n); return v ? `${v[1] === 'f' ? '♀' : '♂'} ${v[0]} — ${v[1] === 'f' ? 'أنثى' : 'ذكر'} · ${v[2]}` : n; };
 const LANGS = [['ar', 'العربية'], ['en', 'English'], ['fr', 'Français'], ['es', 'Español'], ['de', 'Deutsch'], ['tr', 'Türkçe']];
@@ -137,7 +147,8 @@ function buildSettings() {
   // النماذج: القوائم المستدعاة تُحفظ في الإعدادات
   const M = S.models || { txt: [], img: [], tts: [] };
   const mk = (arr, cur) => { const names = [...new Set([cur, ...(arr || [])])].filter(Boolean); return el('select', {}, names.map(n => option(n, n, n === cur))); };
-  const am = mk(M.txt, S.analysisModel), tm = mk(M.tts, S.ttsModel), im = mk(M.img, S.imageModel);
+  const mkImg = cur => { const names = [...new Set([cur, ...imgNames(M.img), ...(S.customImage || [])])].filter(Boolean); return el('select', {}, names.map(n => option(n, IMG_LABEL[n] ? `${n} — ${IMG_LABEL[n]}` : n, n === cur))); };
+  const am = mk(M.txt, S.analysisModel), tm = mk(M.tts, S.ttsModel), im = mkImg(S.imageModel);
   bind(am, 'analysisModel'); bind(tm, 'ttsModel'); bind(im, 'imageModel');
   const status = el('div', { class: 'status' + (S.modelsAt ? ' ok' : '') });
   if (S.modelsAt) status.textContent = `✅ المحفوظة: ${M.txt.length} تحليل، ${M.img.length} صور، ${M.tts.length} صوت — آخر استدعاء ${new Date(S.modelsAt).toLocaleString('ar')}`;
@@ -147,19 +158,26 @@ function buildSettings() {
     fetchBtn.disabled = true; status.textContent = '⏳ جاري الاتصال بـ Gemini…'; status.className = 'status busy';
     try {
       const ms = await Gemini.listModels(key), gen = ms.filter(m => m.methods.includes('generateContent'));
-      const tts = gen.filter(m => /tts/i.test(m.name)).map(m => m.name), img = gen.filter(m => /image/i.test(m.name) && !/tts/i.test(m.name)).map(m => m.name);
+      const tts = gen.filter(m => /tts/i.test(m.name)).map(m => m.name), img = imgNames(gen.filter(m => /image|banana/i.test(m.name) && !/tts/i.test(m.name)).map(m => m.name));
       const txt = gen.filter(m => /^gemini/.test(m.name) && !/tts|image|embedding|live|audio|robotics|computer/i.test(m.name)).map(m => m.name);
       S.models = { txt, img, tts }; S.modelsAt = Date.now();
       const pick = (arr, cur, prefer) => arr.includes(cur) ? cur : ((prefer && arr.find(n => prefer.test(n))) || arr[0] || cur);
-      S.analysisModel = pick(txt, S.analysisModel, /2\.5-flash$/); S.ttsModel = pick(tts, S.ttsModel); S.imageModel = pick(img, S.imageModel, /flash-image/);
+      S.analysisModel = pick(txt, S.analysisModel, /2\.5-flash$/); S.ttsModel = pick(tts, S.ttsModel); S.imageModel = pick(img, S.imageModel, /flash-lite-image/);
       Settings.save(S);
       const refill = (sel, arr, cur) => { sel.replaceChildren(...[...new Set([cur, ...arr])].filter(Boolean).map(n => option(n, n, n === cur))); };
-      refill(am, txt, S.analysisModel); refill(im, img, S.imageModel); refill(tm, tts, S.ttsModel);
-      status.textContent = `✅ حُفظت القوائم: ${txt.length} تحليل، ${img.length} صور، ${tts.length} صوت` + (img.length ? '' : ' ⚠️ لا يوجد نموذج صور متاح لحسابك'); status.className = 'status ok';
+      refill(am, txt, S.analysisModel); im.replaceChildren(...[...new Set([S.imageModel, ...img, ...(S.customImage || [])])].map(n => option(n, IMG_LABEL[n] ? `${n} — ${IMG_LABEL[n]}` : n, n === S.imageModel))); refill(tm, tts, S.ttsModel);
+      status.textContent = `✅ حُفظت القوائم: ${txt.length} تحليل، ${img.length} صور، ${tts.length} صوت` + ''; status.className = 'status ok';
     } catch (e) { status.textContent = '❌ ' + e.message; status.className = 'status err'; }
     fetchBtn.disabled = false;
   } }, '🔄 استدعاء النماذج وحفظها');
-  sec('🤖 النماذج', field('نموذج التحليل والكتابة', am), field('نموذج الصور', im), field('نموذج الصوت', tm), fetchBtn, status);
+  const custom = el('input', { dir: 'ltr', placeholder: 'مثال: gemini-3.1-flash-image' });
+  const addBtn = el('button', { class: 'btn small ghost', onclick: () => {
+    const n = custom.value.trim().replace(/^models\//, ''); if (!n) return;
+    S.customImage = [...new Set([...(S.customImage || []), n])]; S.imageModel = n; Settings.save(S);
+    im.append(option(n, n, true)); im.value = n; custom.value = ''; toast('أُضيف النموذج واخترته: ' + n);
+  } }, '＋ إضافة');
+  sec('🤖 النماذج', field('نموذج التحليل والكتابة', am), field('نموذج الصور', im, 'نماذج الصور مدفوعة: يلزم تفعيل الفوترة على مشروع المفتاح، وإلا يظهر خطأ الحصة (الحد صفر).'),
+    field('إضافة نموذج صور يدوياً', custom), addBtn, field('نموذج الصوت', tm), fetchBtn, status);
 
   const fs = el('select', {}, FONTS.map(f => option(f, f, f === S.bodyFont))), cc = el('input', { type: 'color', value: S.capColor });
   const cp = el('select', {}, [['middle', 'وسط الشاشة'], ['bottom', 'أسفل الشاشة']].map(([v, n]) => option(v, n, v === S.capPos)));

@@ -33,7 +33,7 @@ const Settings = (() => {
   const defaults = {
     analysisKeys: '',               // مفتاح في كل سطر (نص + صور)
     voiceKeysText: '', voice: 'Charon', models: null, modelsAt: 0,
-    analysisModel: 'gemini-2.5-flash', ttsModel: 'gemini-2.5-flash-preview-tts', imageModel: 'gemini-2.5-flash-image',
+    analysisModel: 'gemini-2.5-flash', ttsModel: 'gemini-2.5-flash-preview-tts', imageModel: 'gemini-3.1-flash-lite-image',
     bodyFont: 'Cairo', capColor: '#FFD400', capPos: 'middle',
     lang: 'ar', region: 'EG', niche: 'قصص حكمة وعبرة من التراث العربي',
     style: 'warm Arabic storyteller, dramatic but calm, medium pace, clear pronunciation',
